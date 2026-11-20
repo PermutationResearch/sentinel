@@ -16,6 +16,13 @@ import {
 export const DEV_MODE = process.env.DEV_MODE === "true";
 /** Single-host, loopback-only Sentinel API for an owner-operated Hearth instance. */
 export const PRIVATE_MODE = process.env.SENTINEL_PRIVATE_MODE === "true";
+/**
+ * Keep user-authority and security events in this server's own database
+ * instead of delivering them to webhooks. Private mode always does; a
+ * single-server deployment can opt in with SENTINEL_OUTBOX_LOCAL_ARCHIVE.
+ */
+export const OUTBOX_LOCAL_ARCHIVE =
+	PRIVATE_MODE || process.env.SENTINEL_OUTBOX_LOCAL_ARCHIVE === "true";
 
 export function requireEnv(name: string): string {
 	const value = process.env[name]?.trim();
@@ -30,14 +37,6 @@ export function assertProductionEnv(): void {
 		if (DEV_MODE || process.env.SENTINEL_LISTEN_HOST?.trim() !== "127.0.0.1") {
 			throw new Error(
 				"Private mode requires production mode and an IPv4 loopback listener",
-			);
-		}
-		if (
-			process.env.USER_OUTBOX_WEBHOOK_URL?.trim() ||
-			process.env.SECURITY_OUTBOX_WEBHOOK_URL?.trim()
-		) {
-			throw new Error(
-				"Private mode retains outbox events locally and does not accept webhook URLs",
 			);
 		}
 		for (const [name, protocols] of [
@@ -59,6 +58,15 @@ export function assertProductionEnv(): void {
 					`Private mode requires a loopback ${name} with a supported protocol`,
 				);
 		}
+	}
+	if (
+		OUTBOX_LOCAL_ARCHIVE &&
+		(process.env.USER_OUTBOX_WEBHOOK_URL?.trim() ||
+			process.env.SECURITY_OUTBOX_WEBHOOK_URL?.trim())
+	) {
+		throw new Error(
+			"The local outbox archive keeps events in this server's database and does not accept webhook URLs",
+		);
 	}
 	if (process.env.DEV_MODE === "true") {
 		if (!(process.env.ADMIN_API_KEY ?? "").trim()) {
@@ -129,8 +137,15 @@ export function assertProductionEnv(): void {
 		"STRIPE_WEBHOOK_SECRET",
 		"RESEND_API_KEY",
 	]);
+	const localArchiveOptional = new Set([
+		"USER_OUTBOX_WEBHOOK_URL",
+		"SECURITY_OUTBOX_WEBHOOK_URL",
+	]);
 	const missing = required.filter(
-		([k]) => !(PRIVATE_MODE && privateOptional.has(k)) && !process.env[k],
+		([k]) =>
+			!(PRIVATE_MODE && privateOptional.has(k)) &&
+			!(OUTBOX_LOCAL_ARCHIVE && localArchiveOptional.has(k)) &&
+			!process.env[k],
 	);
 	if (missing.length) {
 		console.error(

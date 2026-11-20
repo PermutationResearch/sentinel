@@ -1,0 +1,4 @@
+# Secrets and database copies made on the server
+.env
+app.env
+backups/

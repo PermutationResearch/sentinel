@@ -68,3 +68,43 @@ test("ordinary production still requires billing, email and webhooks", () => {
 	assert.match(result.stderr, /RESEND_API_KEY/);
 	assert.match(result.stderr, /USER_OUTBOX_WEBHOOK_URL/);
 });
+
+test("a single server can keep outbox events in its database instead of webhooks", () => {
+	const ordinary = {
+		SENTINEL_PRIVATE_MODE: "false",
+		SENTINEL_LISTEN_HOST: "",
+		STRIPE_SECRET_KEY: "sk_test_placeholder",
+		STRIPE_WEBHOOK_SECRET: "whsec_placeholder",
+		RESEND_API_KEY: "re_placeholder",
+	};
+	const withoutArchive = check(ordinary);
+	assert.notEqual(withoutArchive.status, 0);
+	assert.match(withoutArchive.stderr, /USER_OUTBOX_WEBHOOK_URL/);
+
+	const archived = check({
+		...ordinary,
+		SENTINEL_OUTBOX_LOCAL_ARCHIVE: "true",
+	});
+	assert.equal(archived.status, 0, archived.stderr);
+
+	for (const name of [
+		"USER_OUTBOX_WEBHOOK_URL",
+		"SECURITY_OUTBOX_WEBHOOK_URL",
+	]) {
+		const both = check({
+			...ordinary,
+			SENTINEL_OUTBOX_LOCAL_ARCHIVE: "true",
+			[name]: "https://example.com/hook",
+		});
+		assert.notEqual(both.status, 0, `${name} with the local archive`);
+		assert.match(both.stderr, /does not accept webhook URLs/);
+	}
+
+	const billing = check({
+		...ordinary,
+		SENTINEL_OUTBOX_LOCAL_ARCHIVE: "true",
+		STRIPE_SECRET_KEY: "",
+	});
+	assert.notEqual(billing.status, 0, "billing and email are still required");
+	assert.match(billing.stderr, /STRIPE_SECRET_KEY/);
+});

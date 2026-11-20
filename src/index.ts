@@ -139,6 +139,7 @@ import {
 	MAX_PROXY_JSON_BYTES,
 	MPP_PAY_TO,
 	MPP_PRICE,
+	OUTBOX_LOCAL_ARCHIVE,
 	PORT,
 	PRIVATE_MODE,
 	PRIVY_ENABLED,
@@ -11923,7 +11924,7 @@ if (isMainModule) {
 		startBanditFlushScheduler();
 		if (!PRIVATE_MODE) startReportingScheduler();
 		if (pool) {
-			if (PRIVATE_MODE) {
+			if (OUTBOX_LOCAL_ARCHIVE) {
 				await preparePrivateOutboxArchive(pool);
 				startUserOutboxDispatcher(pool, privateOutboxPublisher(pool, "user"));
 				startSecurityOutboxDispatcher(

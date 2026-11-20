@@ -1,0 +1,28 @@
+# HTTPS for the chat domain, with certificates fetched and renewed by Caddy.
+# Only the chat and Stripe's webhook are public; the rest of Sentinel's API is
+# not exposed on this server.
+{
+	email {$ACME_EMAIL}
+}
+
+{$CHAT_DOMAIN} {
+	@public path /chat /chat/* /billing/webhook
+	handle @public {
+		reverse_proxy app:8000 {
+			# Caddy already replaces any X-Forwarded-For a visitor sends.
+			# Sentinel reads CF-Connecting-IP and X-Real-IP too, which Caddy
+			# passes through, so they are removed: otherwise a visitor could
+			# claim any address and slip past the sign-in limits.
+			header_up -Cf-Connecting-Ip
+			header_up -X-Real-Ip
+		}
+	}
+
+	handle / {
+		redir /chat 302
+	}
+
+	handle {
+		respond 404
+	}
+}
