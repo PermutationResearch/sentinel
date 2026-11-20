@@ -30,8 +30,16 @@ export function chatAppHtml(options: {
 	name: string;
 	prompts: number;
 	windowMs: number;
+	/** Set when chats are encrypted in the browser for a verified enclave. */
+	encrypted?: { model: string };
 }): string {
 	const name = escapeHtml(options.name);
+	const { encrypted } = options;
+	// Stated only for what this server does itself. The enclave's status is
+	// shown beside it, live, from the browser's own check.
+	const storage = encrypted
+		? "Chats are saved in this browser only. Prompts and replies are encrypted here; our server relays them without a key to read them."
+		: "Chats are saved in this browser only. Our server keeps no prompts or replies.";
 	const offer = `${options.prompts} free prompts every ${windowLabel(options.windowMs)}. No card.`;
 	return `<!doctype html>
 <html lang="en">
@@ -43,7 +51,7 @@ export function chatAppHtml(options: {
 <link rel="stylesheet" href="/chat/app.css">
 </head>
 <body>
-<div class="app" id="app" data-state="loading" data-name="${name}">
+<div class="app" id="app" data-state="loading" data-name="${name}" data-encrypted="${encrypted ? "true" : "false"}" data-model="${escapeHtml(encrypted?.model ?? "")}">
 	<aside class="side">
 		<div class="brand">${name}</div>
 		<button class="btn btn-block" id="new-chat" type="button">New chat</button>
@@ -55,7 +63,15 @@ export function chatAppHtml(options: {
 				<span id="account"></span>
 				<button class="link" id="sign-out" type="button">Sign out</button>
 			</div>
-			<p class="fine">Chats are saved in this browser only. Our server keeps no prompts or replies.</p>
+			<div class="privacy"${encrypted ? "" : " hidden"}>
+				<div class="privacy-status" id="privacy-status" aria-live="polite"></div>
+				<details>
+					<summary>What was checked</summary>
+					<dl id="privacy-facts"></dl>
+					<p class="fine">Checked in this browser: the hardware's signed report, the public signature on the released code, that the two match, and that the encryption key belongs to that hardware. Not checked: how recent the report is, or whether it has been revoked.</p>
+				</details>
+			</div>
+			<p class="fine">${storage}</p>
 			<button class="link" id="clear-chats" type="button">Delete chats from this browser</button>
 		</div>
 	</aside>
@@ -103,7 +119,7 @@ export function chatAppHtml(options: {
 		</section>
 	</main>
 </div>
-<script src="/chat/app.js" defer></script>
+${encrypted ? '<script src="/chat/secure.js" defer></script>\n' : ""}<script src="/chat/app.js" defer></script>
 </body>
 </html>
 `;
@@ -216,6 +232,15 @@ button, input, textarea { font: inherit; color: inherit; }
 .account { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 12px; }
 .account span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fine { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
+.privacy { display: flex; flex-direction: column; gap: 6px; }
+.privacy-status { font: 12px/1.4 var(--mono); overflow-wrap: anywhere; }
+.privacy-status[data-state="verified"]::before { content: "● "; }
+.privacy-status[data-state="checking"] { color: var(--muted); }
+.privacy-status[data-state="failed"] { color: var(--warn); }
+.privacy summary { color: var(--muted); font-size: 12px; cursor: pointer; }
+.privacy dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; margin: 8px 0; font-size: 12px; }
+.privacy dt { color: var(--muted); }
+.privacy dd { margin: 0; font-family: var(--mono); overflow-wrap: anywhere; }
 
 .btn {
 	height: 34px;

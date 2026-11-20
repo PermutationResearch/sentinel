@@ -32,6 +32,8 @@ export type FreeChatRouterDeps = {
 	allowance: ChatAllowanceStore;
 	/** Absent when no provider is configured; chat then answers 503. */
 	upstream?: FreeChatUpstream;
+	/** What to say in that 503, when the reason is not a missing setting. */
+	unavailable?: string;
 	maxOutputTokens: number;
 	maxRequestBytes: number;
 	/** Lets a development build use a provider stand-in on this machine. */
@@ -97,6 +99,7 @@ export function createFreeChatRouter(deps: FreeChatRouterDeps): Hono<HonoEnv> {
 		? completionsUrl(upstream, deps.allowLoopbackHttp === true)
 		: undefined;
 	const fetchImpl = deps.fetchImpl ?? fetch;
+	const unavailable = deps.unavailable ?? "Chat is not configured";
 	const router = new Hono<HonoEnv>();
 
 	/** The signed-in account, or the refusal to send. The admin key has none. */
@@ -113,7 +116,7 @@ export function createFreeChatRouter(deps: FreeChatRouterDeps): Hono<HonoEnv> {
 	});
 
 	router.get("/models", (c) => {
-		if (!upstream) return errorResponse(c, 503, "Chat is not configured");
+		if (!upstream) return errorResponse(c, 503, unavailable);
 		return c.json({
 			object: "list",
 			data: [{ id: upstream.model, object: "model", owned_by: "sentinel" }],
@@ -123,8 +126,7 @@ export function createFreeChatRouter(deps: FreeChatRouterDeps): Hono<HonoEnv> {
 	router.post("/chat/completions", async (c) => {
 		const userId = account(c);
 		if (userId instanceof Response) return userId;
-		if (!upstream || !target)
-			return errorResponse(c, 503, "Chat is not configured");
+		if (!upstream || !target) return errorResponse(c, 503, unavailable);
 
 		const text = await c.req.text();
 		if (Buffer.byteLength(text) > maxRequestBytes)

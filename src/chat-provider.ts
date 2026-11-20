@@ -12,6 +12,7 @@
  * end-to-end encryption need the vendor's own client and are not done here.
  */
 
+import type { ChatRelayProvider } from "./routes/chat-relay.js";
 import type { FreeChatUpstream } from "./routes/free-chat.js";
 
 export const FREE_CHAT_PROVIDER_PRESETS: Record<
@@ -51,4 +52,27 @@ export function freeChatUpstreamFromEnv(
 	const model = env.FREE_CHAT_MODEL?.trim() || preset?.model;
 	const apiKey = env.FREE_CHAT_UPSTREAM_API_KEY?.trim();
 	return baseUrl && model && apiKey ? { baseUrl, apiKey, model } : undefined;
+}
+
+/**
+ * The encrypted relay's provider, or undefined when it is off.
+ *
+ * It is on whenever the provider is Tinfoil, the one preset with a documented
+ * way for a relay to carry chats it cannot read. Browsers then verify the
+ * enclave and encrypt to it, and this server never receives chat text.
+ */
+export function freeChatRelayFromEnv(
+	env: Record<string, string | undefined>,
+): ChatRelayProvider | undefined {
+	if (env.FREE_CHAT_PROVIDER?.trim().toLowerCase() !== "tinfoil")
+		return undefined;
+	const apiKey = env.FREE_CHAT_UPSTREAM_API_KEY?.trim();
+	if (!apiKey) return undefined;
+	return {
+		apiKey,
+		model:
+			env.FREE_CHAT_MODEL?.trim() || FREE_CHAT_PROVIDER_PRESETS.tinfoil.model,
+		attestationUrl: "https://atc.tinfoil.sh/attestation",
+		enclaveDomain: "tinfoil.sh",
+	};
 }

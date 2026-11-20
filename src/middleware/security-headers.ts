@@ -3,7 +3,12 @@ import type { HonoEnv } from "../types.js";
 
 export function securityHeadersMiddleware(
 	devMode: boolean,
+	options: {
+		/** Extra addresses the chat page may call, beyond this origin. */
+		chatConnect?: string[];
+	} = {},
 ): MiddlewareHandler<HonoEnv> {
+	const chatConnect = ["'self'", ...(options.chatConnect ?? [])].join(" ");
 	return async (c, next) => {
 		await next();
 		c.header("x-content-type-options", "nosniff");
@@ -50,7 +55,7 @@ export function securityHeadersMiddleware(
 			// Chat page: its own files only. No inline code, nothing from elsewhere.
 			c.header(
 				"content-security-policy",
-				"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; font-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'",
+				`default-src 'none'; script-src 'self'; style-src 'self'; connect-src ${chatConnect}; img-src 'self' data:; font-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'`,
 			);
 		} else if (c.req.path.startsWith("/console")) {
 			// Client console uses server-rendered inline scripts plus same-origin,

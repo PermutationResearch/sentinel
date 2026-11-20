@@ -8,7 +8,7 @@ import {
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
-import type { Context } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
@@ -101,6 +101,10 @@ import { callerToAgentId } from "./caller-agent-id.js";
 import { createChatAllowance } from "./chat-allowance.js";
 import { CHAT_APP_CSS, chatAppHtml, chatAppScript } from "./chat-app/page.js";
 import {
+	CHAT_SECURE_JS,
+	CHAT_SECURE_SHA256,
+} from "./chat-app/secure-bundle.generated.js";
+import {
 	appendComplianceAuditEvent,
 	iso42001ReadinessStatus,
 } from "./compliance.js";
@@ -124,6 +128,7 @@ import {
 	FREE_CHAT_MAX_OUTPUT_TOKENS,
 	FREE_CHAT_MAX_REQUEST_BYTES,
 	FREE_CHAT_PROMPTS,
+	FREE_CHAT_RELAY,
 	FREE_CHAT_UPSTREAM,
 	FREE_CHAT_WINDOW_MS,
 	getErc8004RegistryAddress,
@@ -411,6 +416,7 @@ import {
 	writeFeedbackOffchain,
 } from "./reputation-store.js";
 import { adminRouter } from "./routes/admin.js";
+import { createChatRelayRouter } from "./routes/chat-relay.js";
 import { createFreeChatRouter } from "./routes/free-chat.js";
 import { runtimeCacheGet, runtimeCacheSet } from "./runtime-cache.js";
 import { buildSecurityManifest } from "./security-manifest.js";
@@ -2147,7 +2153,17 @@ app.use("*", async (c, next) => {
 });
 
 // Baseline security headers for browser hardening.
-app.use("*", securityHeadersMiddleware(DEV_MODE));
+app.use(
+	"*",
+	securityHeadersMiddleware(DEV_MODE, {
+		// The enclave verifier only takes evidence over HTTPS, so a development
+		// machine without HTTPS fetches it from the provider instead of the relay.
+		chatConnect:
+			DEV_MODE && FREE_CHAT_RELAY
+				? [new URL(FREE_CHAT_RELAY.attestationUrl).origin]
+				: [],
+	}),
+);
 app.use("/console/assets/*", serveStatic({ root: "./public" }));
 
 // Admin audit logging — SOC 2 CC6.1 / CC7.2.
@@ -11642,11 +11658,24 @@ app.get("/chat", (c) =>
 			name: CHAT_APP_NAME,
 			prompts: FREE_CHAT_PROMPTS,
 			windowMs: FREE_CHAT_WINDOW_MS,
+			encrypted: FREE_CHAT_RELAY ? { model: FREE_CHAT_RELAY.model } : undefined,
 		}),
 		200,
 		chatPageHeaders,
 	),
 );
+// The verification and encryption code. Its hash is its version, so a browser
+// that already has it downloads nothing.
+app.get("/chat/secure.js", (c) => {
+	const etag = `"${CHAT_SECURE_SHA256}"`;
+	if (c.req.header("if-none-match") === etag)
+		return c.body(null, 304, { ...chatPageHeaders, etag });
+	return c.body(CHAT_SECURE_JS, 200, {
+		...chatPageHeaders,
+		etag,
+		"content-type": "text/javascript; charset=utf-8",
+	});
+});
 app.get("/chat/app.css", (c) =>
 	c.body(CHAT_APP_CSS, 200, {
 		...chatPageHeaders,
@@ -11710,22 +11739,42 @@ app.post("/chat/session/logout", async (c) => {
 
 // Chat takes an API key (for programs) or the page's session cookie. The
 // cookie is SameSite=Strict, so another site cannot spend a visitor's prompts.
-app.use("/chat/v1/*", async (c, next) => {
+const chatAccount: MiddlewareHandler<HonoEnv> = async (c, next) => {
 	if (c.req.header("x-api-key") || c.req.header("authorization"))
 		return requireApiKey(c, next);
 	const user = await chatSessionUser(c);
 	if (!user) return errorResponse(c, 401, "Sign in to chat");
 	c.set("user", user);
 	return next();
+};
+// One allowance for both ways of chatting, so they cannot be added together.
+const chatAllowance = createChatAllowance({
+	limit: FREE_CHAT_PROMPTS,
+	windowMs: FREE_CHAT_WINDOW_MS,
 });
+
+// Encrypted chat: the browser encrypts to a verified enclave and this server
+// relays bytes it cannot read. The evidence route is public, like the evidence.
+app.use("/chat/e2e/v1/*", chatAccount);
+app.route(
+	"/chat/e2e",
+	createChatRelayRouter({
+		allowance: chatAllowance,
+		provider: FREE_CHAT_RELAY,
+		maxOutputTokens: FREE_CHAT_MAX_OUTPUT_TOKENS,
+		maxRequestBytes: FREE_CHAT_MAX_REQUEST_BYTES,
+	}),
+);
+
+app.use("/chat/v1/*", chatAccount);
 app.route(
 	"/chat/v1",
 	createFreeChatRouter({
-		allowance: createChatAllowance({
-			limit: FREE_CHAT_PROMPTS,
-			windowMs: FREE_CHAT_WINDOW_MS,
-		}),
+		allowance: chatAllowance,
 		upstream: FREE_CHAT_UPSTREAM,
+		unavailable: FREE_CHAT_RELAY
+			? "This server only relays encrypted chats. Use the chat page."
+			: undefined,
 		maxOutputTokens: FREE_CHAT_MAX_OUTPUT_TOKENS,
 		maxRequestBytes: FREE_CHAT_MAX_REQUEST_BYTES,
 		allowLoopbackHttp: DEV_MODE,

@@ -8,7 +8,10 @@
 
 import { randomBytes } from "node:crypto";
 import { getAddress } from "viem";
-import { freeChatUpstreamFromEnv } from "./chat-provider.js";
+import {
+	freeChatRelayFromEnv,
+	freeChatUpstreamFromEnv,
+} from "./chat-provider.js";
 
 export const DEV_MODE = process.env.DEV_MODE === "true";
 /** Single-host, loopback-only Sentinel API for an owner-operated Hearth instance. */
@@ -366,7 +369,15 @@ export const FEATURE_ERC8004_ACTIVE =
 // The provider and its one model come from FREE_CHAT_PROVIDER (a preset) or
 // FREE_CHAT_UPSTREAM_BASE_URL and FREE_CHAT_MODEL, plus
 // FREE_CHAT_UPSTREAM_API_KEY. See chat-provider.ts. Without them chat answers 503.
-export const FREE_CHAT_UPSTREAM = freeChatUpstreamFromEnv(process.env);
+/** Encrypted relay: on when the provider is Tinfoil. See routes/chat-relay.ts. */
+export const FREE_CHAT_RELAY = freeChatRelayFromEnv(process.env);
+/**
+ * Plain chat, where this server reads each prompt to forward it. Off whenever
+ * the encrypted relay is on, so that no route receives chat text.
+ */
+export const FREE_CHAT_UPSTREAM = FREE_CHAT_RELAY
+	? undefined
+	: freeChatUpstreamFromEnv(process.env);
 /** The name shown on the chat page. */
 export const CHAT_APP_NAME =
 	process.env.CHAT_APP_NAME?.trim() || "Private Chat";

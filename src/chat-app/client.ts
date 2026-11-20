@@ -49,6 +49,25 @@ export function chatClient(): void {
 	const reveal = byId<HTMLDivElement>("reveal");
 	const clearButton = byId<HTMLButtonElement>("clear-chats");
 	const assistantName = app.dataset.name ?? "Assistant";
+	// Encrypted mode: prompts are sealed in this browser for a verified enclave.
+	const encrypted = app.dataset.encrypted === "true";
+	const model = app.dataset.model ?? "";
+	const privacyStatus = byId<HTMLDivElement>("privacy-status");
+	const privacyFacts = byId<HTMLDListElement>("privacy-facts");
+
+	type VerificationDocument = {
+		securityVerified?: boolean;
+		enclaveHost?: string;
+		configRepo?: string;
+		codeFingerprint?: string;
+		verifiedAt?: string;
+	};
+	type SecureClient = {
+		ready(): Promise<void>;
+		fetch(input: string, init?: RequestInit): Promise<Response>;
+		getVerificationDocument(): VerificationDocument;
+	};
+	let secure: SecureClient | null = null;
 
 	let chats = loadChats();
 	let active: Chat | null = null;
@@ -92,6 +111,66 @@ export function chatClient(): void {
 			return typeof body.error === "string" ? body.error : fallback;
 		} catch {
 			return fallback;
+		}
+	}
+
+	// ─── Enclave verification ─────────────────────────────────────────────────
+
+	function showPrivacy(
+		state: "checking" | "verified" | "failed",
+		detail: string,
+		document_?: VerificationDocument,
+	): void {
+		privacyStatus.dataset.state = state;
+		privacyStatus.textContent = detail;
+		privacyFacts.replaceChildren();
+		const facts: [string, string | undefined][] = [
+			["Enclave", document_?.enclaveHost],
+			["Code", document_?.configRepo],
+			["Measurement", document_?.codeFingerprint],
+			["Checked", document_?.verifiedAt],
+		];
+		for (const [label, value] of facts) {
+			if (!value) continue;
+			privacyFacts.append(make("dt", "", label), make("dd", "", value));
+		}
+	}
+
+	/**
+	 * Verify the enclave and get a sender that encrypts to it. Until this
+	 * succeeds nothing can be sent: there is no unencrypted fallback.
+	 */
+	async function connectSecure(): Promise<void> {
+		secure = null;
+		showPrivacy("checking", "Checking the enclave…");
+		const library = (
+			window as unknown as {
+				TinfoilSecure?: {
+					SecureClient: new (options: Record<string, string>) => SecureClient;
+				};
+			}
+		).TinfoilSecure;
+		if (!library) {
+			showPrivacy("failed", "Not verified: the encryption code did not load.");
+			return;
+		}
+		// The verifier only takes its evidence over HTTPS. On a development
+		// machine without HTTPS it fetches from the provider directly.
+		const client = new library.SecureClient({
+			baseURL: `${location.origin}/chat/e2e/v1/`,
+			...(location.protocol === "https:"
+				? { attestationBundleURL: `${location.origin}/chat/e2e` }
+				: {}),
+		});
+		try {
+			await client.ready();
+			const evidence = client.getVerificationDocument();
+			if (evidence.securityVerified !== true) throw new Error("not verified");
+			secure = client;
+			showPrivacy("verified", "Encrypted · enclave verified", evidence);
+		} catch (error) {
+			const reason = error instanceof Error ? error.message : "unknown error";
+			showPrivacy("failed", `Not verified, so nothing will be sent. ${reason}`);
 		}
 	}
 
@@ -280,11 +359,25 @@ export function chatClient(): void {
 		render();
 		let failure = "";
 		try {
-			const response = await api(
-				"/chat/v1/chat/completions",
-				{ messages: chat.messages.slice(0, -1), stream: true },
-				streaming.signal,
-			);
+			const messages = chat.messages.slice(0, -1);
+			if (encrypted && !secure) await connectSecure();
+			if (encrypted && !secure)
+				throw new Error("The enclave could not be verified. Nothing was sent.");
+			const response = secure
+				? await secure.fetch("chat/completions", {
+						method: "POST",
+						headers: {
+							"content-type": "application/json",
+							accept: "text/event-stream",
+						},
+						body: JSON.stringify({ model, messages, stream: true }),
+						signal: streaming.signal,
+					})
+				: await api(
+						"/chat/v1/chat/completions",
+						{ messages, stream: true },
+						streaming.signal,
+					);
 			noteAllowance(response);
 			if (response.ok) await readReply(response, reply);
 			else if (response.status === 401) show("auth");
@@ -295,9 +388,12 @@ export function chatClient(): void {
 			else if (response.status === 413)
 				failure = "This chat is too long to send. Start a new chat.";
 			else failure = await errorText(response, "The model could not answer.");
-		} catch {
+		} catch (error) {
 			if (!streaming.signal.aborted)
-				failure = "The connection was lost. Try again.";
+				failure =
+					encrypted && error instanceof Error
+						? error.message
+						: "The connection was lost. Try again.";
 		}
 		streaming = null;
 		if (!reply.content) {
@@ -372,6 +468,7 @@ export function chatClient(): void {
 		await refreshAllowance();
 		render();
 		show("chat");
+		if (encrypted) void connectSecure();
 	}
 
 	async function signIn(apiKey: string): Promise<boolean> {
