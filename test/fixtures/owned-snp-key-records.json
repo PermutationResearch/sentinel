@@ -1,0 +1,140 @@
+{
+	"note": "Key records in the Research Chat owned-snp format. Every quote here is synthetic; none is hardware evidence. \"devnet\" is the trial record of 2026-11-20 with its transaction exactly as Solana devnet returned it. \"simulated\" was published to a stand-in ledger and comes with two answers signed by the same guest key.",
+	"policy": {
+		"measurement": "abababababababababababababababababababababababababababababababababababababababababababababababab",
+		"minimum_tcb": "72057594037927936",
+		"minimum_launch_tcb": "72057594037927936"
+	},
+	"devnet": {
+		"signature": "DdjGfrLtP5NN6x7qbT9m5dApewTvfBEb96qqB1jJs91yTPY9K5VtvYo5ZFgv2y3bjSVZDE3EPLP788iq79ryLmK",
+		"record": {
+			"version": "owned-snp.key-record.v1",
+			"scope": "amd-sev-snp-cpu",
+			"measurement": "abababababababababababababababababababababababababababababababababababababababababababababababab",
+			"attestation": "U1lOVEhFVElDIHF1b3RlIGZvciBhIGRldm5ldCB0cmlhbC4gTm90IGhhcmR3YXJlIGV2aWRlbmNlLg==",
+			"nonce": "2315590f71ff26995d5f197aa8da493e36ed1f2a2ec3f0aaf2ff419da3cfda9b",
+			"tls_key_sha256": "484cb9850c5723cafd486ce0a1a520886a0c3d15f8a3ad021e1d36feb2eef49b",
+			"answer_key": "402838f2a398c52493a3c0fc5095ac0eb3f402e1e9fd687422eb25ed58fb4230",
+			"valid_until": 1795137969
+		},
+		"transaction": {
+			"blockTime": 1795134369,
+			"slot": 524171181,
+			"version": "legacy",
+			"meta": {
+				"err": null,
+				"fee": 5000
+			},
+			"transaction": {
+				"message": {
+					"accountKeys": [
+						"CZjxkgT2MhdSBSDZDLHqqJdEHKYD2oPGFefnbDDr85rq",
+						"MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr"
+					],
+					"header": {
+						"numReadonlySignedAccounts": 0,
+						"numReadonlyUnsignedAccounts": 1,
+						"numRequiredSignatures": 1
+					},
+					"instructions": [
+						{
+							"accounts": [
+								0
+							],
+							"data": "rypjG2UzujkXTJ1rNLoyE3Yik6vrchmGgVW6zEoBNSvrV2otuS5WWX3Ehwi5ScnN6JTSDRaJPCWuYX8QTE4Se4b6M2FCZT49CdPxPtjFxEKjRBaLajhFDxEAoKZiiW4si4r1Y2ATjXL1wMUNJL4BXrddT4aNbMqyFr5EzSHMJ8kWPpj3AeQr2Q91jDVxcicGL3ArBuoehxtY53SFHz74ZQvLNwYMZ292DajwBa3hBQvqfCJN5wKvsLXq2A3cEh2tNMHWdDmd9ckyDbk3dxYrJeiQvYksm1ghpwtTxqdjb5UK49mrT9Uqb2xSzwPV3DZsVdWFQhzcrucuq3T4e2V3RV13RJbBez9suJ27HFf",
+							"programIdIndex": 1,
+							"stackHeight": 1
+						}
+					],
+					"recentBlockhash": "3Mx9gGps2oMhz6YQRCnBEqvG6Qpia37XUjRCbFB75KZL"
+				},
+				"signatures": [
+					"DdjGfrLtP5NN6x7qbT9m5dApewTvfBEb96qqB1jJs91yTPY9K5VtvYo5ZFgv2y3bjSVZDE3EPLP788iq79ryLmK"
+				]
+			}
+		}
+	},
+	"simulated": {
+		"signature": "2mvA4NK6m4zPTRotS8WyY956sx2ZXaGxkZfC9JB9myZd1HAcabWSR2MXZkg1Pryj3PV98w7dk4HJWUctzNPGHvov",
+		"record": {
+			"version": "owned-snp.key-record.v1",
+			"scope": "amd-sev-snp-cpu",
+			"measurement": "abababababababababababababababababababababababababababababababababababababababababababababababab",
+			"attestation": "c3ludGhldGljIHF1b3RlLCBub3QgaGFyZHdhcmUgZXZpZGVuY2U=",
+			"nonce": "265edd4fea5e8bce67405fa7dfd028d507cd9859de3949b86b8c7e1c782d8ae8",
+			"tls_key_sha256": "ba4c31c0b4411a22b5587094e29b4a8b9710580e66da1a5be933f842ccbc2bad",
+			"answer_key": "5859b108f077d2df06eaaa759f14a0815a1fa623bc4a813f33bb014fa6aa1063",
+			"valid_until": 1795138293
+		},
+		"transaction": {
+			"blockTime": 1795134694,
+			"slot": 1001,
+			"version": "legacy",
+			"meta": {
+				"err": null,
+				"fee": 5000
+			},
+			"transaction": {
+				"signatures": [
+					"2mvA4NK6m4zPTRotS8WyY956sx2ZXaGxkZfC9JB9myZd1HAcabWSR2MXZkg1Pryj3PV98w7dk4HJWUctzNPGHvov"
+				],
+				"message": {
+					"accountKeys": [
+						"EeCnVQHGFEpzjtitFKUktDY7xJh93EMA3HemT8ehg5Ew",
+						"MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr"
+					],
+					"header": {
+						"numReadonlySignedAccounts": 0,
+						"numReadonlyUnsignedAccounts": 1,
+						"numRequiredSignatures": 1
+					},
+					"instructions": [
+						{
+							"accounts": [
+								0
+							],
+							"data": "rypjG2UzujkXTJ1rNLoyE3Yik6vrchmGgVW6zEoBNSvrV2otuS5WWX3Ehwi5ScnN6JTSDRaJPCWuYX8QTE4Se4b6M2FCZT49CdPxPtjFxEKjRBaLajhFDxEAoKZiiW4si4r1Y2ATjXL1wMUNJL4BXrddT4aNbMqyFr5EzSHMJ8kWPpj3AeUJzftMHLsQrqDWEWvE23cy1pLxnpwgEELKWFwoCNi8pPXPpKV7nrn7jzTZf518yczngwGbyy5WNRnb8pGSJ6aM1AxDbMRuXcZTmBW2HNxxu6MUfwJCkPqWF5Lc6iX5bGX2Bt6LdieD59kvWLBpTyi8uyEFfKuUoCccZ2JSCoGc13qUqgoDqgk",
+							"programIdIndex": 1,
+							"stackHeight": 1
+						}
+					],
+					"recentBlockhash": "3anPgs43vu7kzo7n23aooVDiPpsWEZHrRR5tXgKQR6mD"
+				}
+			}
+		},
+		"calls": [
+			{
+				"answer": "The first synthetic answer.",
+				"receipt": {
+					"version": "owned-snp.answer-receipt.v1",
+					"scope": "amd-sev-snp-cpu",
+					"measurement": "abababababababababababababababababababababababababababababababababababababababababababababababab",
+					"attestation": "c3ludGhldGljIHF1b3RlLCBub3QgaGFyZHdhcmUgZXZpZGVuY2U=",
+					"nonce": "1676a6cdc5ec836d59196d8d63c0104b9176336c77b7bf00cab5e879c3b49e84",
+					"tls_key_sha256": "ba4c31c0b4411a22b5587094e29b4a8b9710580e66da1a5be933f842ccbc2bad",
+					"answer_key": "5859b108f077d2df06eaaa759f14a0815a1fa623bc4a813f33bb014fa6aa1063",
+					"request_sha256": "8dbf17156f2c4e3bc0106511f4011f9f980d412706fd400800e800532f45bd88",
+					"answer_sha256": "645db36b0367b10c2c65276ac518e742e2809701b734f3c6ac22b32c5f6fd2c5",
+					"signed_at": 1795134693,
+					"signature": "kiCvKL8QAn8Mk0e6oNtzuNefZKfdPQhxTBMvO914UzshZpayMQhPxVPAtPvjzQCT+nEmh16cUlz/KYJUPxgeDw=="
+				}
+			},
+			{
+				"answer": "A second synthetic answer — with ünïcode.",
+				"receipt": {
+					"version": "owned-snp.answer-receipt.v1",
+					"scope": "amd-sev-snp-cpu",
+					"measurement": "abababababababababababababababababababababababababababababababababababababababababababababababab",
+					"attestation": "c3ludGhldGljIHF1b3RlLCBub3QgaGFyZHdhcmUgZXZpZGVuY2U=",
+					"nonce": "4fc957085ec1ac7b8ec83c33f2d868e62db4bcc45a78d758d39292aa8449e29a",
+					"tls_key_sha256": "ba4c31c0b4411a22b5587094e29b4a8b9710580e66da1a5be933f842ccbc2bad",
+					"answer_key": "5859b108f077d2df06eaaa759f14a0815a1fa623bc4a813f33bb014fa6aa1063",
+					"request_sha256": "5d67046aa40814763beb82a1f44749b6341684ba839f41e284da9e333cbba043",
+					"answer_sha256": "462c16eb501cb90823cb2bc35267ba66d307280e394b0d7cbaae1bad53ef80c3",
+					"signed_at": 1795134693,
+					"signature": "Nug58KbGmQrdYAjPTqZbMKkIzZD7/f9rnG1KgNU06FMPQv7u9GNlkYNdwgjqm9KB+Hdpy7ykANldWJ+zQ58PDA=="
+				}
+			}
+		]
+	}
+}
