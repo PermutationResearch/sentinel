@@ -228,6 +228,15 @@ export async function grantCustodyMembership(input: {
 		);
 	return withFileLock(file(), () => {
 		const db = readJsonFile<AuthorityDb>(file(), EMPTY_DB);
+		// Bootstrap creates an organization. One that has ever had a member
+		// exists, whatever that member's status, as in the Postgres repository.
+		if (
+			input.bootstrap &&
+			db.memberships.some(
+				(membership) => membership.organizationId === input.organizationId,
+			)
+		)
+			throw new CustodyAuthorityError("Organization already exists");
 		const existing = db.memberships.find(
 			(membership) =>
 				membership.organizationId === input.organizationId &&
