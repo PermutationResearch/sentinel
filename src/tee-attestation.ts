@@ -183,6 +183,18 @@ export class TeeMeasurementRegistry {
 		return structuredClone(record);
 	}
 
+	/** The registry's current view of one measurement, if it knows it. */
+	measurement(
+		organizationId: string,
+		platform: TeePlatform,
+		measurementHash: PrivatePaymentHash,
+	): TeeMeasurement | undefined {
+		const record = this.measurements.get(
+			measurementKey(organizationId, platform, measurementHash),
+		);
+		return record && structuredClone(record);
+	}
+
 	async verifyQuote(input: {
 		organizationId: string;
 		instructionId: string;

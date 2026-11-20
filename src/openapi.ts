@@ -504,6 +504,74 @@ export function buildOpenApiDocument(baseUrl: string) {
 					responses: { "409": { description: "Backfill retired" } },
 				},
 			},
+			"/tee/owned-snp/measurements": {
+				post: {
+					summary: "Register an AMD SEV-SNP launch measurement",
+					description:
+						"A security officer of the organization registers a measurement with its TCB minimums. It stays pending until a different organization admin approves it. Held in memory; lost on restart.",
+					security: [{ apiKey: [] }],
+					responses: {
+						"201": { description: "Measurement registered, pending approval" },
+						"403": { description: "Not a member, or role missing" },
+						"409": { description: "Measurement already registered" },
+					},
+				},
+			},
+			"/tee/owned-snp/measurements/approve": {
+				post: {
+					summary: "Approve a registered measurement",
+					description:
+						"Requires an organization admin other than the registrar, restating the registered TCB minimums.",
+					security: [{ apiKey: [] }],
+					responses: {
+						"200": { description: "Measurement active" },
+						"404": { description: "Measurement not registered" },
+						"409": {
+							description: "Same person, other minimums, or not pending",
+						},
+					},
+				},
+			},
+			"/tee/owned-snp/measurements/revoke": {
+				post: {
+					summary: "Revoke a measurement",
+					description:
+						"A security officer revokes a measurement. Answers signed by keys admitted under it stop verifying.",
+					security: [{ apiKey: [] }],
+					responses: {
+						"200": { description: "Measurement revoked" },
+						"404": { description: "No active measurement" },
+					},
+				},
+			},
+			"/tee/owned-snp/key-records": {
+				post: {
+					summary: "Admit a key record published on Solana",
+					description:
+						"Checks an owned-snp.key-record.v1 record against its Solana memo transaction, then runs its hardware evidence through the configured AMD verifier under the organization's approved measurement. Solana fixes when the record appeared; it does not check the hardware evidence.",
+					security: [{ apiKey: [] }],
+					responses: {
+						"200": { description: "Record was already admitted" },
+						"201": { description: "Record admitted" },
+						"422": { description: "Record, transaction or evidence refused" },
+						"502": { description: "Solana node or verifier program failed" },
+						"503": { description: "No Solana node or verifier configured" },
+					},
+				},
+			},
+			"/tee/owned-snp/answers/verify": {
+				post: {
+					summary: "Verify an answer signed inside the guest",
+					description:
+						"Checks an owned-snp.answer-receipt.v1 receipt and the answer text against a key record this organization admitted.",
+					security: [{ apiKey: [] }],
+					responses: {
+						"200": { description: "Answer verified" },
+						"404": { description: "No admitted record for this answer key" },
+						"422": { description: "Answer, signature or measurement refused" },
+					},
+				},
+			},
 			"/custody/workspace": {
 				get: {
 					summary: "Unified custody-first lending workspace snapshot",

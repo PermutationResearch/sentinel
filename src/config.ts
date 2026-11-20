@@ -361,6 +361,19 @@ export const ERC8004_WRITE_MAX_RETRIES = Number(
 export const FEATURE_ERC8004_ACTIVE =
 	(process.env.FEATURE_ERC8004_ACTIVE ?? "false") === "true";
 
+/** Solana JSON-RPC endpoint for reading published TEE key records. Unset: admission returns 503. */
+export const TEE_SOLANA_RPC_URL =
+	process.env.TEE_SOLANA_RPC_URL?.trim() || undefined;
+
+/** Absolute path of the go-sev-guest evidence verifier program. Unset: admission returns 503. */
+export const TEE_OWNED_SNP_VERIFIER_BINARY =
+	process.env.TEE_OWNED_SNP_VERIFIER_BINARY?.trim() || undefined;
+
+/** The longest validity, counted from its block time, a published key record may claim. */
+export const TEE_KEY_RECORD_MAX_VALIDITY_SECONDS = Number(
+	process.env.TEE_KEY_RECORD_MAX_VALIDITY_SECONDS ?? 86_400,
+);
+
 /** When false, x402 payment endpoints return 503. Existing settlement records remain queryable. */
 export const FEATURE_X402_ACTIVE =
 	(process.env.FEATURE_X402_ACTIVE ?? "false") === "true";

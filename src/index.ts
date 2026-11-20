@@ -131,6 +131,9 @@ import {
 	PRIVATE_MODE,
 	PRIVY_ENABLED,
 	REPUTATION_BACKEND,
+	TEE_KEY_RECORD_MAX_VALIDITY_SECONDS,
+	TEE_OWNED_SNP_VERIFIER_BINARY,
+	TEE_SOLANA_RPC_URL,
 	USE_EVM_BACKEND,
 	VEILSTREAM_ENABLED,
 	VEILSTREAM_REDIS_PREFIX,
@@ -403,12 +406,16 @@ import {
 	writeFeedbackOffchain,
 } from "./reputation-store.js";
 import { adminRouter } from "./routes/admin.js";
+import { createTeeRouter } from "./routes/tee.js";
 import { runtimeCacheGet, runtimeCacheSet } from "./runtime-cache.js";
 import { buildSecurityManifest } from "./security-manifest.js";
 import {
 	securityOutboxDispatcherSnapshot,
 	startSecurityOutboxDispatcher,
 } from "./security-outbox.js";
+import { TeeMeasurementRegistry } from "./tee-attestation.js";
+import { createOwnedSnpProcessVerifier } from "./tee-owned-snp-verifier.js";
+import { createSolanaRpc } from "./tee-published-record.js";
 import {
 	classifyActionBoundary,
 	effectiveDegradePolicy,
@@ -11609,6 +11616,30 @@ app.all("/proxy/:clientId/*", requireProxyAccess, async (c) => {
 
 app.use("/admin/*", requireApiKey);
 app.route("/admin", adminRouter);
+
+// ─── TEE measurements, published key records and signed answers ──────────────
+
+app.use("/tee/*", requireApiKey);
+app.route(
+	"/tee",
+	createTeeRouter({
+		registry: new TeeMeasurementRegistry(),
+		resolveMember: async (c, organizationId) => {
+			const principalId = custodyPrincipalId(c);
+			const membership =
+				principalId &&
+				(await activeCustodyMembership(principalId, organizationId));
+			return membership
+				? { actorId: principalId as string, roles: membership.roles }
+				: null;
+		},
+		rpc: TEE_SOLANA_RPC_URL ? createSolanaRpc(TEE_SOLANA_RPC_URL) : undefined,
+		verifyEvidence: TEE_OWNED_SNP_VERIFIER_BINARY
+			? createOwnedSnpProcessVerifier(TEE_OWNED_SNP_VERIFIER_BINARY)
+			: undefined,
+		maxValiditySeconds: TEE_KEY_RECORD_MAX_VALIDITY_SECONDS,
+	}),
+);
 
 // ─── Start ────────────────────────────────────────────────────────────────────
 
