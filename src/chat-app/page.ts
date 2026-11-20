@@ -34,6 +34,8 @@ export function chatAppHtml(options: {
 	encrypted?: { model: string };
 	/** Cloudflare Turnstile site key; the bot check shows only when set. */
 	turnstileSiteKey?: string;
+	/** The host name passkeys are tied to; the page offers them only there. */
+	passkeyHost?: string;
 }): string {
 	const name = escapeHtml(options.name);
 	const { encrypted, turnstileSiteKey } = options;
@@ -46,6 +48,9 @@ export function chatAppHtml(options: {
 		? "Chats are saved in this browser only. Prompts and replies are encrypted here; our server relays them without a key to read them."
 		: "Chats are saved in this browser only. Our server keeps no prompts or replies.";
 	const offer = `${options.prompts} free prompts every ${windowLabel(options.windowMs)}. No card.`;
+	const instructionsNote = encrypted
+		? "Sent at the start of every chat, so you do not have to repeat yourself. Saved in this browser only, and encrypted with your prompts."
+		: "Sent at the start of every chat, so you do not have to repeat yourself. Saved in this browser only; our server passes it to the model and keeps none of it.";
 	return `<!doctype html>
 <html lang="en">
 <head>
@@ -56,7 +61,7 @@ export function chatAppHtml(options: {
 <link rel="stylesheet" href="/chat/app.css">
 </head>
 <body>
-<div class="app" id="app" data-state="loading" data-name="${name}" data-encrypted="${encrypted ? "true" : "false"}" data-model="${escapeHtml(encrypted?.model ?? "")}">
+<div class="app" id="app" data-state="loading" data-name="${name}" data-encrypted="${encrypted ? "true" : "false"}" data-model="${escapeHtml(encrypted?.model ?? "")}" data-passkey-host="${escapeHtml(options.passkeyHost ?? "")}">
 	<aside class="side" id="side" aria-label="Chats">
 		<div class="side-resize" id="side-resize" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" aria-valuemin="220" aria-valuemax="400" tabindex="0" title="Drag to resize. Drag left to hide."></div>
 		<div class="side-head">
@@ -72,21 +77,12 @@ export function chatAppHtml(options: {
 				<span id="plan-name"></span>
 				<button class="link" id="open-plans" type="button">Plans</button>
 			</div>
-			<div class="account">
-				<span id="account"></span>
-				<button class="link" id="sign-out" type="button">Sign out</button>
+			<div class="privacy-status" id="privacy-status" aria-live="polite"${encrypted ? "" : " hidden"}></div>
+			<div class="account-row">
+				<span class="avatar" data-avatar aria-hidden="true"></span>
+				<span class="account-email" id="account"></span>
+				<button class="icon-btn" id="open-settings" type="button" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path></svg></button>
 			</div>
-			<div class="privacy"${encrypted ? "" : " hidden"}>
-				<div class="privacy-status" id="privacy-status" aria-live="polite"></div>
-				<details>
-					<summary>What was checked</summary>
-					<dl id="privacy-facts"></dl>
-					<p class="fine" id="privacy-checked"></p>
-					<p class="fine" id="privacy-limits"></p>
-				</details>
-			</div>
-			<p class="fine">${storage}</p>
-			<button class="link" id="clear-chats" type="button">Delete chats from this browser</button>
 		</div>
 	</aside>
 	<div class="scrim" id="scrim" hidden></div>
@@ -98,6 +94,10 @@ export function chatAppHtml(options: {
 				<h1>Sign in to chat</h1>
 				<p class="muted">${escapeHtml(offer)}</p>
 				<div id="auth-forms">
+					<div class="passkey-signin" id="passkey-signin" hidden>
+						<button class="btn btn-block btn-icon" id="passkey-login" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"></path><path d="M16.5 7.5h.01"></path></svg><span>Sign in with a passkey</span></button>
+						<div class="or"><span>or</span></div>
+					</div>
 					<form id="email-form" class="form">
 						<label for="email">Email</label>
 						<div class="row">
@@ -128,6 +128,17 @@ export function chatAppHtml(options: {
 			</div>
 		</section>
 		<section class="chat" id="chat" hidden>
+			<div class="offer" id="passkey-offer" role="region" aria-label="Passkey" hidden>
+				<div class="offer-text">
+					<strong>Sign in faster next time</strong>
+					<span>Save a passkey in your password manager (Google Password Manager, iCloud Keychain, 1Password…). It stays with you; we keep only its public key.</span>
+				</div>
+				<div class="offer-actions">
+					<button class="btn btn-primary" id="offer-accept" type="button">Save a passkey</button>
+					<button class="btn" id="offer-dismiss" type="button">Not now</button>
+				</div>
+				<div class="error offer-error" id="offer-error" role="alert"></div>
+			</div>
 			<div class="thread" id="thread"></div>
 			<div class="dock">
 				<form class="composer" id="composer">
@@ -153,6 +164,97 @@ export function chatAppHtml(options: {
 		</section>
 	</main>
 </div>
+<dialog class="settings" id="settings" aria-labelledby="settings-title">
+	<div class="settings-shell">
+		<nav class="settings-nav" aria-label="Settings sections">
+			<h2 class="settings-title" id="settings-title">Settings</h2>
+			<button class="settings-tab" type="button" data-section="account"><span class="avatar" data-avatar aria-hidden="true"></span><span>Account</span></button>
+			<button class="settings-tab" type="button" data-section="general"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 4h-7"></path><path d="M10 4H3"></path><path d="M21 12h-9"></path><path d="M8 12H3"></path><path d="M21 20h-5"></path><path d="M12 20H3"></path><path d="M14 2v4"></path><path d="M8 10v4"></path><path d="M16 18v4"></path></svg><span>General</span></button>
+			<button class="settings-tab" type="button" data-section="personalization"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="4"></circle><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"></path></svg><span>Personalization</span></button>
+			<button class="settings-tab" type="button" data-section="safeguards"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"></path><path d="M12 8v4"></path><path d="M12 16h.01"></path></svg><span>Safeguards</span></button>
+			<button class="settings-tab" type="button" data-section="data"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"></ellipse><path d="M3 5v14a9 3 0 0 0 18 0V5"></path><path d="M3 12a9 3 0 0 0 18 0"></path></svg><span>Data</span></button>
+		</nav>
+		<div class="settings-body">
+			<div class="settings-top">
+				<h3 id="settings-section-title">Account</h3>
+				<button class="icon-btn" id="close-settings" type="button" aria-label="Close settings" title="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></button>
+			</div>
+			<section class="settings-panel" data-panel="account">
+				<div class="setting-row">
+					<div><div class="setting-name">Email</div><div class="setting-value" id="settings-email"></div></div>
+				</div>
+				<div class="setting-row">
+					<div><div class="setting-name">Plan</div><div class="setting-value" id="settings-plan"></div></div>
+					<button class="btn" id="settings-plans" type="button">See plans</button>
+				</div>
+				<div class="setting-block">
+					<div class="setting-name">Passkeys</div>
+					<p class="fine">Sign in without an emailed link. Your password manager or device keeps the passkey: Google Password Manager, iCloud Keychain, 1Password or a security key. We keep only its public key, which cannot be used to sign in.</p>
+					<ul class="passkey-list" id="passkey-list"></ul>
+					<p class="fine" id="passkey-unsupported" hidden>This browser cannot use passkeys on this page.</p>
+					<div><button class="btn btn-icon" id="add-passkey" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"></path><path d="M16.5 7.5h.01"></path></svg><span>Add a passkey</span></button></div>
+					<div class="error" id="passkey-error" role="alert"></div>
+				</div>
+				<div class="setting-row">
+					<div class="setting-name">Sign out of this browser</div>
+					<button class="btn" id="sign-out" type="button">Sign out</button>
+				</div>
+			</section>
+			<section class="settings-panel" data-panel="general" hidden>
+				<div class="setting-row">
+					<div class="setting-name" id="theme-label">Theme</div>
+					<div class="segmented" role="radiogroup" aria-labelledby="theme-label">
+						<label><input type="radio" name="theme" value="system"><span>System</span></label>
+						<label><input type="radio" name="theme" value="light"><span>Light</span></label>
+						<label><input type="radio" name="theme" value="dark"><span>Dark</span></label>
+					</div>
+				</div>
+				<div class="setting-row">
+					<div>
+						<label class="setting-name" for="enter-sends">Send with Enter</label>
+						<div class="fine">When off, Enter starts a new line and Cmd or Ctrl+Enter sends.</div>
+					</div>
+					<input class="check" id="enter-sends" type="checkbox">
+				</div>
+			</section>
+			<section class="settings-panel" data-panel="personalization" hidden>
+				<div class="setting-block">
+					<label class="setting-name" for="instructions">Custom instructions</label>
+					<p class="fine">${instructionsNote}</p>
+					<textarea id="instructions" rows="7" maxlength="1500" placeholder="For example: I am a nurse in Montréal. Keep answers short and use metric units."></textarea>
+					<div class="setting-actions">
+						<span class="fine" id="instructions-count"></span>
+						<button class="btn btn-primary" id="save-instructions" type="button">Save</button>
+					</div>
+					<div class="fine" id="instructions-status" role="status"></div>
+				</div>
+			</section>
+			<section class="settings-panel" data-panel="safeguards" hidden>
+				<div class="setting-block"${encrypted ? "" : " hidden"}>
+					<div class="setting-name">Hardware check</div>
+					<div class="privacy-status" id="privacy-detail-status" aria-live="polite"></div>
+					<dl class="facts" id="privacy-facts"></dl>
+					<p class="fine" id="privacy-checked"></p>
+					<p class="fine" id="privacy-limits"></p>
+				</div>
+				<div class="setting-block">
+					<div class="setting-name">Where your chats are kept</div>
+					<p class="fine">${storage}</p>
+				</div>
+			</section>
+			<section class="settings-panel" data-panel="data" hidden>
+				<div class="setting-row">
+					<div><div class="setting-name">Download your chats</div><div class="fine">A JSON file of every chat saved in this browser.</div></div>
+					<button class="btn" id="export-chats" type="button">Download</button>
+				</div>
+				<div class="setting-row">
+					<div><div class="setting-name">Delete chats from this browser</div><div class="fine">They are not kept anywhere else, so this cannot be undone.</div></div>
+					<button class="btn btn-danger" id="clear-chats" type="button">Delete all</button>
+				</div>
+			</section>
+		</div>
+	</div>
+</dialog>
 ${turnstileSiteKey ? '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>\n' : ""}${encrypted ? '<script src="/chat/secure.js" defer></script>\n' : ""}<script src="/chat/app.js" defer></script>
 </body>
 </html>
@@ -202,8 +304,36 @@ export const CHAT_APP_CSS = `
 	--sans: "Geist", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
 	--mono: "Geist Mono", ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
 }
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] {
+	color-scheme: dark;
+	--bg: #0a0a0a;
+	--panel: #111111;
+	--fg: #ededed;
+	--muted: #8f8f8f;
+	--line: #242424;
+	--line-strong: #3a3a3a;
+	--field: #0f0f0f;
+	--invert-bg: #ededed;
+	--invert-fg: #0a0a0a;
+	--warn: #ff6b5e;
+	--side-bg: #121315;
+	--side-line: #303237;
+	--side-fg: #e8e9eb;
+	--side-item: #cfcad0;
+	--side-icon: #827d84;
+	--side-muted: #a1a5ad;
+	--side-hover: rgba(255, 255, 255, 0.05);
+	--side-active: rgba(255, 255, 255, 0.086);
+	--menu-bg: #232124;
+	--menu-line: rgba(255, 255, 255, 0.1);
+	--menu-hover: rgba(255, 255, 255, 0.075);
+	--menu-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+	--danger: #f2958e;
+	--danger-hover: rgba(240, 110, 100, 0.14);
+}
 @media (prefers-color-scheme: dark) {
-	:root {
+	:root:not([data-theme="light"]) {
 		--bg: #0a0a0a;
 		--panel: #111111;
 		--fg: #ededed;
@@ -408,7 +538,23 @@ button, input, textarea { font: inherit; color: inherit; }
 .app.side-collapsed .plans { padding-top: 52px; }
 .scrim { position: fixed; inset: 0; z-index: 30; background: rgba(0, 0, 0, 0.4); }
 .side-foot { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; padding: 12px 8px 2px; border-top: 1px solid var(--side-line); }
-.side-foot .link, .side-foot .fine, .side-foot .account { color: var(--side-muted); }
+.side-foot .link, .side-foot .fine { color: var(--side-muted); }
+.account-row { display: flex; align-items: center; gap: 8px; margin: 2px -4px 0; }
+.account-email { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--side-muted); font-size: 12px; }
+.avatar {
+	flex: none;
+	display: grid;
+	place-items: center;
+	width: 20px;
+	height: 20px;
+	border-radius: 50%;
+	background: var(--invert-bg);
+	color: var(--invert-fg);
+	font-size: 11px;
+	font-weight: 600;
+	line-height: 1;
+	text-transform: uppercase;
+}
 .side-foot .link:hover { color: var(--side-fg); }
 .meter { font-size: 12px; line-height: 1.4; }
 .meter[data-empty="true"] { color: var(--warn); }
@@ -423,18 +569,109 @@ button, input, textarea { font: inherit; color: inherit; }
 .plan-card .plan-title { font-weight: 600; }
 .plan-card .plan-price { font: 500 20px/1.2 var(--mono); }
 .plan-card .plan-detail { color: var(--muted); font-size: 13px; flex: 1; }
-.account { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 12px; }
-.account span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fine { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
-.privacy { display: flex; flex-direction: column; gap: 6px; }
 .privacy-status { font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
 .privacy-status[data-state="verified"]::before { content: "● "; }
 .privacy-status[data-state="checking"] { color: var(--muted); }
 .privacy-status[data-state="failed"] { color: var(--warn); }
-.privacy summary { color: var(--muted); font-size: 12px; cursor: pointer; }
-.privacy dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; margin: 8px 0; font-size: 12px; }
-.privacy dt { color: var(--muted); }
-.privacy dd { margin: 0; font-family: var(--mono); overflow-wrap: anywhere; }
+.facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; margin: 4px 0; font-size: 12px; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; font-family: var(--mono); overflow-wrap: anywhere; }
+
+/* Settings: a window with a section menu on the left (224px, 40px rows,
+   20px icons, 12px padding) and the chosen section on the right. */
+.settings {
+	width: min(820px, calc(100vw - 32px));
+	height: min(600px, calc(100dvh - 32px));
+	padding: 0;
+	border: 1px solid var(--line-strong);
+	border-radius: 12px;
+	background: var(--bg);
+	color: var(--fg);
+	box-shadow: var(--menu-shadow);
+}
+.settings::backdrop { background: rgba(0, 0, 0, 0.5); }
+.settings-shell { display: flex; height: 100%; }
+.settings-nav {
+	flex: none;
+	width: 224px;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	padding: 16px 8px;
+	background: var(--side-bg);
+	border-right: 1px solid var(--side-line);
+	overflow-y: auto;
+}
+.settings-title { margin: 0 0 10px; padding: 0 12px; font-size: 14px; font-weight: 600; letter-spacing: -0.01em; color: var(--side-fg); }
+.settings-tab {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	width: 100%;
+	height: 40px;
+	padding: 0 12px;
+	border: 0;
+	border-radius: 10px;
+	background: none;
+	color: var(--side-item);
+	font-size: 14px;
+	text-align: left;
+	cursor: pointer;
+}
+.settings-tab svg { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; color: var(--side-icon); }
+.settings-tab .avatar { width: 20px; height: 20px; }
+.settings-tab:hover { background: var(--side-hover); color: var(--side-fg); }
+.settings-tab[aria-current="page"] { background: var(--side-active); color: var(--side-fg); font-weight: 500; }
+.settings-tab[aria-current="page"] svg { color: var(--side-fg); }
+.settings-body { flex: 1; min-width: 0; overflow-y: auto; padding: 18px 28px 28px; }
+.settings-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 8px; }
+.settings-top h3 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -0.015em; }
+.settings-top .icon-btn { color: var(--muted); }
+.settings-top .icon-btn:hover { background: var(--line); color: var(--fg); }
+.settings-panel { display: flex; flex-direction: column; }
+.setting-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.setting-block { display: flex; flex-direction: column; gap: 8px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.setting-name { font-weight: 500; }
+.setting-value { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.setting-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+#instructions { min-height: 140px; }
+.segmented { display: inline-flex; padding: 2px; border: 1px solid var(--line-strong); border-radius: 8px; }
+.segmented label { position: relative; padding: 5px 12px; border-radius: 6px; font-size: 13px; cursor: pointer; }
+.segmented input { position: absolute; opacity: 0; pointer-events: none; }
+.segmented label:has(input:checked) { background: var(--invert-bg); color: var(--invert-fg); }
+.segmented label:has(input:focus-visible) { outline: 2px solid var(--fg); outline-offset: 1px; }
+.check { width: 18px; height: 18px; accent-color: var(--fg); cursor: pointer; }
+.passkey-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.passkey-list:empty { display: none; }
+.passkey-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.passkey-item + .passkey-item { margin-top: 6px; }
+.passkey-item .fine { margin-top: 2px; }
+.btn-icon { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.btn-icon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.btn-danger { color: var(--danger); }
+.btn-danger:hover { border-color: var(--danger); }
+.passkey-signin { display: flex; flex-direction: column; gap: 14px; }
+.passkey-signin .or { display: flex; align-items: center; gap: 10px; }
+.passkey-signin .or::before, .passkey-signin .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.offer {
+	flex: none;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	width: min(760px, calc(100% - 48px));
+	margin: 16px auto 0;
+	padding: 12px 14px;
+	border: 1px solid var(--line-strong);
+	border-radius: 8px;
+}
+.offer-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 320px; font-size: 13px; }
+.offer-text span { color: var(--muted); }
+.offer-actions { display: flex; gap: 8px; }
+.offer-error { flex-basis: 100%; min-height: 0; }
+.offer-error:empty { display: none; }
 
 .btn {
 	height: 34px;
@@ -505,6 +742,15 @@ textarea { min-height: 54px; max-height: 240px; padding: 9px 12px; resize: verti
 .notice { min-height: 20px; padding-top: 8px; color: var(--warn); font-size: 13px; }
 
 @media (max-width: 720px) {
+	/* Settings fill the screen; the section menu becomes a row of tabs. */
+	.settings { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border: 0; border-radius: 0; }
+	.settings-shell { flex-direction: column; }
+	.settings-nav { width: auto; flex-direction: row; gap: 4px; padding: 10px 8px; border-right: 0; border-bottom: 1px solid var(--side-line); overflow-x: auto; overflow-y: hidden; }
+	.settings-title { display: none; }
+	.settings-tab { width: auto; flex: none; height: 36px; }
+	.settings-body { padding: 14px 16px 24px; }
+	.setting-row { flex-wrap: wrap; }
+	.offer { width: calc(100% - 32px); margin-top: 52px; }
 	/* On a phone the sidebar is a drawer over the page, opened from the top-left button. */
 	.side {
 		position: fixed;

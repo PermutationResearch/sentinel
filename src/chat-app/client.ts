@@ -98,6 +98,8 @@ export function chatClient(): void {
 	// History is kept per account, so people sharing a browser never see each
 	// other's chats. Nothing is loaded until an account is signed in.
 	let storeKey = "";
+	// The signed-in address, lower-cased: keys this account's browser settings.
+	let accountKey = "";
 	let chats: Chat[] = [];
 	let active: Chat | null = null;
 	let allowance: Allowance | null = null;
@@ -127,9 +129,10 @@ export function chatClient(): void {
 		path: string,
 		body?: unknown,
 		signal?: AbortSignal,
+		method?: "DELETE",
 	): Promise<Response> {
 		return fetch(path, {
-			method: body === undefined ? "GET" : "POST",
+			method: method ?? (body === undefined ? "GET" : "POST"),
 			credentials: "same-origin",
 			headers: { "content-type": "application/json" },
 			body: body === undefined ? undefined : JSON.stringify(body),
@@ -153,8 +156,13 @@ export function chatClient(): void {
 		detail: string,
 		connection?: SecureConnection,
 	): void {
-		privacyStatus.dataset.state = state;
-		privacyStatus.textContent = detail;
+		for (const target of [
+			privacyStatus,
+			byId<HTMLElement>("privacy-detail-status"),
+		]) {
+			target.dataset.state = state;
+			target.textContent = detail;
+		}
 		privacyFacts.replaceChildren();
 		for (const [label, value] of connection?.facts ?? [])
 			privacyFacts.append(make("dt", "", label), make("dd", "", value));
@@ -773,7 +781,11 @@ export function chatClient(): void {
 		render();
 		let failure = "";
 		try {
-			const messages = chat.messages.slice(0, -1);
+			// Custom instructions lead every request, as a system message.
+			const messages = [
+				...(instructions ? [{ role: "system", content: instructions }] : []),
+				...chat.messages.slice(0, -1),
+			];
 			if (encrypted && !secure) await connectSecure();
 			if (encrypted && !secure)
 				throw new Error(
@@ -842,10 +854,12 @@ export function chatClient(): void {
 	});
 
 	promptBox.addEventListener("keydown", (event) => {
-		if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
-			event.preventDefault();
-			byId<HTMLFormElement>("composer").requestSubmit();
-		}
+		if (event.key !== "Enter" || event.isComposing) return;
+		// Settings → General decides whether Enter alone sends.
+		const sends = enterSends ? !event.shiftKey : event.metaKey || event.ctrlKey;
+		if (!sends) return;
+		event.preventDefault();
+		byId<HTMLFormElement>("composer").requestSubmit();
 	});
 
 	byId<HTMLButtonElement>("new-chat").addEventListener("click", () => {
@@ -860,14 +874,14 @@ export function chatClient(): void {
 	clearButton.addEventListener("click", () => {
 		if (clearButton.dataset.armed !== "true") {
 			clearButton.dataset.armed = "true";
-			clearButton.textContent = "Click again to delete all chats";
+			clearButton.textContent = "Click again to delete";
 			return;
 		}
 		chats = [];
 		active = null;
 		saveChats();
 		clearButton.dataset.armed = "false";
-		clearButton.textContent = "Delete chats from this browser";
+		clearButton.textContent = "Delete all";
 		render();
 	});
 
@@ -883,7 +897,16 @@ export function chatClient(): void {
 			return;
 		}
 		byId<HTMLSpanElement>("account").textContent = session.email ?? "Signed in";
-		storeKey = `${STORE}:${(session.email ?? "account").toLowerCase()}`;
+		accountKey = (session.email ?? "account").toLowerCase();
+		storeKey = `${STORE}:${accountKey}`;
+		for (const avatar of document.querySelectorAll<HTMLElement>(
+			"[data-avatar]",
+		))
+			avatar.textContent = (session.email ?? "?").charAt(0);
+		byId<HTMLElement>("settings-email").textContent =
+			session.email ?? "No email on this account";
+		loadInstructions();
+		void offerPasskey();
 		chats = loadChats();
 		active = null;
 		await Promise.all([refreshAllowance(), loadPlans()]);
@@ -971,8 +994,12 @@ export function chatClient(): void {
 	byId<HTMLButtonElement>("sign-out").addEventListener("click", async () => {
 		streaming?.abort();
 		await api("/chat/session/logout", {});
+		if (settings.open) settings.close();
+		passkeyOffer.hidden = true;
 		allowance = null;
 		storeKey = "";
+		accountKey = "";
+		loadInstructions();
 		chats = [];
 		active = null;
 		render();
@@ -1025,6 +1052,9 @@ export function chatClient(): void {
 		const current = list.plans.find((plan) => plan.id === list.current);
 		byId<HTMLSpanElement>("plan-name").textContent = current
 			? `${current.name} plan`
+			: "";
+		byId<HTMLElement>("settings-plan").textContent = current
+			? `${current.name} plan · ${current.promptsPerDay} prompts a day`
 			: "";
 		planGrid.replaceChildren();
 		const subscribed = list.current !== "free";
@@ -1079,12 +1109,13 @@ export function chatClient(): void {
 		if (response.ok) renderPlans((await response.json()) as PlanList);
 	}
 
-	byId<HTMLButtonElement>("open-plans").addEventListener("click", () => {
+	function openPlans(): void {
 		if (streaming) return;
 		plansError.textContent = "";
 		void loadPlans();
 		show("plans");
-	});
+	}
+	byId<HTMLButtonElement>("open-plans").addEventListener("click", openPlans);
 	byId<HTMLButtonElement>("close-plans").addEventListener("click", () => {
 		show("chat");
 	});
@@ -1098,6 +1129,444 @@ export function chatClient(): void {
 				: "Payment cancelled. Nothing was charged.";
 		history.replaceState(null, "", location.pathname);
 	}
+
+	// ─── Settings ─────────────────────────────────────────────────────────────
+
+	const settings = byId<HTMLDialogElement>("settings");
+	const settingsTabs = [
+		...settings.querySelectorAll<HTMLButtonElement>(".settings-tab"),
+	];
+	const settingsPanels = [
+		...settings.querySelectorAll<HTMLElement>(".settings-panel"),
+	];
+	let settingsSection = "account";
+
+	function showSection(section: string): void {
+		settingsSection = section;
+		for (const tab of settingsTabs) {
+			if (tab.dataset.section === section)
+				tab.setAttribute("aria-current", "page");
+			else tab.removeAttribute("aria-current");
+		}
+		for (const panel of settingsPanels)
+			panel.hidden = panel.dataset.panel !== section;
+		const tab = settingsTabs.find((each) => each.dataset.section === section);
+		byId<HTMLElement>("settings-section-title").textContent =
+			tab?.querySelector("span:last-child")?.textContent ?? "";
+		if (section === "account") void refreshPasskeys();
+	}
+
+	byId<HTMLButtonElement>("open-settings").addEventListener("click", () => {
+		closeMenu();
+		closeDrawer();
+		showSection(settingsSection);
+		if (!settings.open) settings.showModal();
+	});
+	byId<HTMLButtonElement>("close-settings").addEventListener("click", () =>
+		settings.close(),
+	);
+	// A click on the dimmed backdrop lands on the dialog itself.
+	settings.addEventListener("click", (event) => {
+		if (event.target === settings) settings.close();
+	});
+	for (const tab of settingsTabs)
+		tab.addEventListener("click", () =>
+			showSection(tab.dataset.section ?? "account"),
+		);
+	byId<HTMLButtonElement>("settings-plans").addEventListener("click", () => {
+		settings.close();
+		openPlans();
+	});
+
+	// Theme and Enter are this browser's preferences, for every account.
+	const THEME_PREF = "private-chat.theme.v1";
+	const ENTER_PREF = "private-chat.enter-sends.v1";
+	const INSTRUCTIONS_PREF = "private-chat.instructions.v1";
+	const OFFER_PREF = "private-chat.passkey-offer.v1";
+	const readPref = (key: string): string | null => {
+		try {
+			return localStorage.getItem(key);
+		} catch {
+			return null;
+		}
+	};
+	const writePref = (key: string, value: string | null): void => {
+		try {
+			if (value === null) localStorage.removeItem(key);
+			else localStorage.setItem(key, value);
+		} catch {
+			// Storage blocked: the choice lasts for this visit.
+		}
+	};
+
+	function applyTheme(theme: string): void {
+		if (theme === "light" || theme === "dark")
+			document.documentElement.dataset.theme = theme;
+		else delete document.documentElement.dataset.theme;
+	}
+	const savedTheme = readPref(THEME_PREF) ?? "system";
+	applyTheme(savedTheme);
+	for (const input of settings.querySelectorAll<HTMLInputElement>(
+		'input[name="theme"]',
+	)) {
+		input.checked = input.value === savedTheme;
+		input.addEventListener("change", () => {
+			if (!input.checked) return;
+			applyTheme(input.value);
+			writePref(THEME_PREF, input.value === "system" ? null : input.value);
+		});
+	}
+
+	let enterSends = readPref(ENTER_PREF) !== "off";
+	const enterBox = byId<HTMLInputElement>("enter-sends");
+	enterBox.checked = enterSends;
+	enterBox.addEventListener("change", () => {
+		enterSends = enterBox.checked;
+		writePref(ENTER_PREF, enterSends ? null : "off");
+	});
+
+	// Custom instructions belong to the account, in this browser only.
+	const instructionsBox = byId<HTMLTextAreaElement>("instructions");
+	const instructionsStatus = byId<HTMLElement>("instructions-status");
+	let instructions = "";
+
+	function countInstructions(): void {
+		byId<HTMLElement>("instructions-count").textContent =
+			`${instructionsBox.value.length} / ${instructionsBox.maxLength}`;
+	}
+
+	function loadInstructions(): void {
+		instructions = accountKey
+			? (readPref(`${INSTRUCTIONS_PREF}:${accountKey}`) ?? "")
+			: "";
+		instructionsBox.value = instructions;
+		instructionsStatus.textContent = "";
+		countInstructions();
+	}
+
+	instructionsBox.addEventListener("input", () => {
+		countInstructions();
+		instructionsStatus.textContent = "";
+	});
+	byId<HTMLButtonElement>("save-instructions").addEventListener("click", () => {
+		if (!accountKey) return;
+		instructions = instructionsBox.value.trim();
+		instructionsBox.value = instructions;
+		countInstructions();
+		writePref(`${INSTRUCTIONS_PREF}:${accountKey}`, instructions || null);
+		instructionsStatus.textContent = instructions
+			? "Saved. Your next message includes them."
+			: "Cleared.";
+	});
+
+	byId<HTMLButtonElement>("export-chats").addEventListener("click", () => {
+		const file = new Blob(
+			[
+				JSON.stringify(
+					{ exportedAt: new Date().toISOString(), chats },
+					null,
+					2,
+				),
+			],
+			{ type: "application/json" },
+		);
+		const link = document.createElement("a");
+		link.href = URL.createObjectURL(file);
+		link.download = `chats-${new Date().toISOString().slice(0, 10)}.json`;
+		link.click();
+		setTimeout(() => URL.revokeObjectURL(link.href), 1_000);
+	});
+
+	// ─── Passkeys ─────────────────────────────────────────────────────────────
+
+	type DescriptorJSON = {
+		id: string;
+		type: "public-key";
+		transports?: AuthenticatorTransport[];
+	};
+	type CreationJSON = Omit<
+		PublicKeyCredentialCreationOptions,
+		"challenge" | "user" | "excludeCredentials"
+	> & {
+		challenge: string;
+		user: { id: string; name: string; displayName: string };
+		excludeCredentials?: DescriptorJSON[];
+	};
+	type RequestJSON = Omit<
+		PublicKeyCredentialRequestOptions,
+		"challenge" | "allowCredentials"
+	> & { challenge: string; allowCredentials?: DescriptorJSON[] };
+	type PasskeyInfo = {
+		id: string;
+		createdAt: number;
+		lastUsedAt: number | null;
+		synced: boolean;
+	};
+
+	// Passkeys are tied to the server's host name; elsewhere (a raw IP address
+	// in development) the browser would refuse them, so they are not offered.
+	const passkeyHost = app.dataset.passkeyHost ?? "";
+	const passkeysWork =
+		typeof window.PublicKeyCredential === "function" &&
+		passkeyHost !== "" &&
+		location.hostname === passkeyHost;
+	const passkeyOffer = byId<HTMLElement>("passkey-offer");
+	const passkeyError = byId<HTMLElement>("passkey-error");
+
+	const fromBase64url = (text: string): ArrayBuffer => {
+		const base64 = text.replace(/-/g, "+").replace(/_/g, "/");
+		const binary = atob(base64 + "=".repeat((4 - (base64.length % 4)) % 4));
+		const bytes = new Uint8Array(binary.length);
+		for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+		return bytes.buffer;
+	};
+	const toBase64url = (buffer: ArrayBuffer): string => {
+		let binary = "";
+		for (const byte of new Uint8Array(buffer))
+			binary += String.fromCharCode(byte);
+		return btoa(binary)
+			.replace(/\+/g, "-")
+			.replace(/\//g, "_")
+			.replace(/=+$/, "");
+	};
+	const descriptors = (list?: DescriptorJSON[]) =>
+		(list ?? []).map((item) => ({ ...item, id: fromBase64url(item.id) }));
+
+	/** What the browser's refusal means, in words. */
+	function passkeyRefusal(error: unknown): string {
+		const name = error instanceof DOMException ? error.name : "";
+		if (name === "NotAllowedError")
+			return "The passkey request was cancelled or timed out.";
+		if (name === "InvalidStateError")
+			return "Your password manager already has a passkey for this account.";
+		return "This browser could not use a passkey.";
+	}
+
+	/** Creates a passkey for the signed-in account; returns why it failed. */
+	async function createPasskey(): Promise<string | null> {
+		const start = await api("/chat/passkeys/options", {});
+		if (!start.ok)
+			return errorText(start, "Passkeys are not available right now.");
+		const options = (await start.json()) as CreationJSON;
+		let credential: PublicKeyCredential;
+		try {
+			credential = (await navigator.credentials.create({
+				publicKey: {
+					...options,
+					challenge: fromBase64url(options.challenge),
+					user: { ...options.user, id: fromBase64url(options.user.id) },
+					excludeCredentials: descriptors(options.excludeCredentials),
+				},
+			})) as PublicKeyCredential;
+		} catch (error) {
+			return passkeyRefusal(error);
+		}
+		const attestation = credential.response as AuthenticatorAttestationResponse;
+		const finish = await api("/chat/passkeys/verify", {
+			response: {
+				id: credential.id,
+				rawId: toBase64url(credential.rawId),
+				type: credential.type,
+				authenticatorAttachment:
+					credential.authenticatorAttachment ?? undefined,
+				clientExtensionResults: credential.getClientExtensionResults(),
+				response: {
+					clientDataJSON: toBase64url(attestation.clientDataJSON),
+					attestationObject: toBase64url(attestation.attestationObject),
+					transports: attestation.getTransports?.() ?? [],
+				},
+			},
+		});
+		if (!finish.ok) return errorText(finish, "The passkey could not be added.");
+		return null;
+	}
+
+	const shortDate = (ms: number) =>
+		new Date(ms).toLocaleDateString(undefined, {
+			year: "numeric",
+			month: "short",
+			day: "numeric",
+		});
+
+	async function refreshPasskeys(): Promise<void> {
+		const list = byId<HTMLUListElement>("passkey-list");
+		byId<HTMLElement>("passkey-unsupported").hidden = passkeysWork;
+		byId<HTMLButtonElement>("add-passkey").hidden = !passkeysWork;
+		const response = await api("/chat/passkeys");
+		if (!response.ok) return;
+		const { passkeys } = (await response.json()) as { passkeys: PasskeyInfo[] };
+		list.replaceChildren();
+		for (const passkey of passkeys) {
+			const item = make("li", "passkey-item");
+			const text = make("div", "");
+			text.append(
+				make(
+					"div",
+					"",
+					passkey.synced ? "Synced passkey" : "Passkey on one device",
+				),
+				make(
+					"div",
+					"fine",
+					`Added ${shortDate(passkey.createdAt)} · ${
+						passkey.lastUsedAt
+							? `last used ${shortDate(passkey.lastUsedAt)}`
+							: "not used yet"
+					}`,
+				),
+			);
+			const remove = make("button", "btn btn-danger", "Remove");
+			remove.type = "button";
+			remove.addEventListener("click", async () => {
+				if (remove.dataset.armed !== "true") {
+					remove.dataset.armed = "true";
+					remove.textContent = "Click again to remove";
+					return;
+				}
+				remove.disabled = true;
+				const gone = await api(
+					`/chat/passkeys/${encodeURIComponent(passkey.id)}`,
+					undefined,
+					undefined,
+					"DELETE",
+				);
+				if (!gone.ok) {
+					passkeyError.textContent = await errorText(
+						gone,
+						"The passkey could not be removed.",
+					);
+					remove.disabled = false;
+					return;
+				}
+				// Where the browser supports it, tell the password manager the
+				// passkey no longer works here, so it can stop offering it.
+				const signal = (
+					window.PublicKeyCredential as unknown as {
+						signalUnknownCredential?: (options: {
+							rpId: string;
+							credentialId: string;
+						}) => Promise<void>;
+					}
+				).signalUnknownCredential;
+				void signal
+					?.call(window.PublicKeyCredential, {
+						rpId: passkeyHost,
+						credentialId: passkey.id,
+					})
+					.catch(() => undefined);
+				void refreshPasskeys();
+			});
+			item.append(text, remove);
+			list.append(item);
+		}
+	}
+
+	byId<HTMLButtonElement>("add-passkey").addEventListener("click", async () => {
+		const button = byId<HTMLButtonElement>("add-passkey");
+		passkeyError.textContent = "";
+		button.disabled = true;
+		const failure = await createPasskey();
+		button.disabled = false;
+		if (failure) passkeyError.textContent = failure;
+		else {
+			passkeyOffer.hidden = true;
+			void refreshPasskeys();
+		}
+	});
+
+	/**
+	 * After sign-in, offer a passkey to an account that has none. Nothing is
+	 * created unless the person chooses to; "Not now" is remembered.
+	 */
+	async function offerPasskey(): Promise<void> {
+		passkeyOffer.hidden = true;
+		byId<HTMLElement>("offer-error").textContent = "";
+		if (!passkeysWork || readPref(`${OFFER_PREF}:${accountKey}`) === "declined")
+			return;
+		const response = await api("/chat/passkeys");
+		if (!response.ok) return;
+		const { passkeys } = (await response.json()) as { passkeys: PasskeyInfo[] };
+		passkeyOffer.hidden = passkeys.length > 0;
+	}
+
+	byId<HTMLButtonElement>("offer-accept").addEventListener(
+		"click",
+		async () => {
+			const button = byId<HTMLButtonElement>("offer-accept");
+			button.disabled = true;
+			const failure = await createPasskey();
+			button.disabled = false;
+			if (failure) byId<HTMLElement>("offer-error").textContent = failure;
+			else passkeyOffer.hidden = true;
+		},
+	);
+	byId<HTMLButtonElement>("offer-dismiss").addEventListener("click", () => {
+		writePref(`${OFFER_PREF}:${accountKey}`, "declined");
+		passkeyOffer.hidden = true;
+	});
+
+	byId<HTMLElement>("passkey-signin").hidden = !passkeysWork;
+	byId<HTMLButtonElement>("passkey-login").addEventListener(
+		"click",
+		async () => {
+			const button = byId<HTMLButtonElement>("passkey-login");
+			authError.textContent = "";
+			button.disabled = true;
+			try {
+				const start = await api("/chat/passkey-login/options", {});
+				if (!start.ok) {
+					authError.textContent = await errorText(
+						start,
+						"Passkey sign-in is not available right now.",
+					);
+					return;
+				}
+				const options = (await start.json()) as RequestJSON;
+				let credential: PublicKeyCredential;
+				try {
+					credential = (await navigator.credentials.get({
+						publicKey: {
+							...options,
+							challenge: fromBase64url(options.challenge),
+							allowCredentials: descriptors(options.allowCredentials),
+						},
+					})) as PublicKeyCredential;
+				} catch (error) {
+					authError.textContent = passkeyRefusal(error);
+					return;
+				}
+				const assertion = credential.response as AuthenticatorAssertionResponse;
+				const finish = await api("/chat/passkey-login/verify", {
+					response: {
+						id: credential.id,
+						rawId: toBase64url(credential.rawId),
+						type: credential.type,
+						authenticatorAttachment:
+							credential.authenticatorAttachment ?? undefined,
+						clientExtensionResults: credential.getClientExtensionResults(),
+						response: {
+							clientDataJSON: toBase64url(assertion.clientDataJSON),
+							authenticatorData: toBase64url(assertion.authenticatorData),
+							signature: toBase64url(assertion.signature),
+							userHandle: assertion.userHandle
+								? toBase64url(assertion.userHandle)
+								: undefined,
+						},
+					},
+				});
+				if (!finish.ok) {
+					authError.textContent = await errorText(
+						finish,
+						"That passkey did not work.",
+					);
+					return;
+				}
+				await enter();
+			} finally {
+				button.disabled = false;
+			}
+		},
+	);
 
 	setInterval(showAllowance, 30_000);
 	void redeemLink().then(enter);

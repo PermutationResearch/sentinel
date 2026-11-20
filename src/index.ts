@@ -11691,6 +11691,7 @@ app.get("/chat", (c) =>
 			windowMs: FREE_CHAT_WINDOW_MS,
 			encrypted: FREE_CHAT_RELAY ? { model: FREE_CHAT_RELAY.model } : undefined,
 			turnstileSiteKey: TURNSTILE_SITE_KEY,
+			passkeyHost: new URL(BASE_URL).hostname,
 		}),
 		200,
 		chatPageHeaders,
@@ -11832,7 +11833,6 @@ const chatAccount: MiddlewareHandler<HonoEnv> = async (c, next) => {
 	c.set("user", user);
 	return next();
 };
-// One allowance for both ways of chatting, so they cannot be added together.
 
 // Passkeys. With a database they live in PostgreSQL, set up at start-up; a
 // development server without one keeps them in a local file.
@@ -11872,6 +11872,7 @@ app.route(
 		startSession: startChatSession,
 	}),
 );
+// One allowance for both ways of chatting, so they cannot be added together.
 const chatAllowance = createChatAllowance({
 	limit: FREE_CHAT_PROMPTS,
 	windowMs: FREE_CHAT_WINDOW_MS,
@@ -11970,9 +11971,9 @@ if (isMainModule) {
 		startBanditFlushScheduler();
 		if (!PRIVATE_MODE) startReportingScheduler();
 		if (pool) {
-			if (OUTBOX_LOCAL_ARCHIVE) {
 			await preparePasskeyTable(pool);
 			chatPasskeyBackend = pgPasskeyStore(pool);
+			if (OUTBOX_LOCAL_ARCHIVE) {
 				await preparePrivateOutboxArchive(pool);
 				startUserOutboxDispatcher(pool, privateOutboxPublisher(pool, "user"));
 				startSecurityOutboxDispatcher(
