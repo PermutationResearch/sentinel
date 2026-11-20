@@ -98,6 +98,7 @@ import {
 	cacheStats,
 } from "./cache.js";
 import { callerToAgentId } from "./caller-agent-id.js";
+import { createChatAllowance } from "./chat-allowance.js";
 import {
 	appendComplianceAuditEvent,
 	iso42001ReadinessStatus,
@@ -118,6 +119,13 @@ import {
 	FEATURE_X402_ACTIVE,
 	FEDERATION_ENABLED,
 	FP_CACHE_TTL_MS,
+	FREE_CHAT_MAX_OUTPUT_TOKENS,
+	FREE_CHAT_MAX_REQUEST_BYTES,
+	FREE_CHAT_MODEL,
+	FREE_CHAT_PROMPTS,
+	FREE_CHAT_UPSTREAM_API_KEY,
+	FREE_CHAT_UPSTREAM_BASE_URL,
+	FREE_CHAT_WINDOW_MS,
 	getErc8004RegistryAddress,
 	INFERENCE_CENTS_PER_1K_TOKENS,
 	INFERENCE_CLIENT_ID,
@@ -403,6 +411,7 @@ import {
 	writeFeedbackOffchain,
 } from "./reputation-store.js";
 import { adminRouter } from "./routes/admin.js";
+import { createFreeChatRouter } from "./routes/free-chat.js";
 import { runtimeCacheGet, runtimeCacheSet } from "./runtime-cache.js";
 import { buildSecurityManifest } from "./security-manifest.js";
 import {
@@ -11609,6 +11618,32 @@ app.all("/proxy/:clientId/*", requireProxyAccess, async (c) => {
 
 app.use("/admin/*", requireApiKey);
 app.route("/admin", adminRouter);
+
+// ─── Free chat: one model, a daily allowance per account ─────────────────────
+
+app.use("/chat/v1/*", requireApiKey);
+app.route(
+	"/chat/v1",
+	createFreeChatRouter({
+		allowance: createChatAllowance({
+			limit: FREE_CHAT_PROMPTS,
+			windowMs: FREE_CHAT_WINDOW_MS,
+		}),
+		upstream:
+			FREE_CHAT_UPSTREAM_BASE_URL &&
+			FREE_CHAT_UPSTREAM_API_KEY &&
+			FREE_CHAT_MODEL
+				? {
+						baseUrl: FREE_CHAT_UPSTREAM_BASE_URL,
+						apiKey: FREE_CHAT_UPSTREAM_API_KEY,
+						model: FREE_CHAT_MODEL,
+					}
+				: undefined,
+		maxOutputTokens: FREE_CHAT_MAX_OUTPUT_TOKENS,
+		maxRequestBytes: FREE_CHAT_MAX_REQUEST_BYTES,
+		allowLoopbackHttp: DEV_MODE,
+	}),
+);
 
 // ─── Start ────────────────────────────────────────────────────────────────────
 

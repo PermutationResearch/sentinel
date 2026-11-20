@@ -361,6 +361,28 @@ export const ERC8004_WRITE_MAX_RETRIES = Number(
 export const FEATURE_ERC8004_ACTIVE =
 	(process.env.FEATURE_ERC8004_ACTIVE ?? "false") === "true";
 
+// ─── Free chat (/chat/v1/*) ───────────────────────────────────────────────────
+// The provider is OpenAI-compatible. Without all three of base URL, key and
+// model, chat answers 503.
+export const FREE_CHAT_UPSTREAM_BASE_URL =
+	process.env.FREE_CHAT_UPSTREAM_BASE_URL?.trim() || undefined;
+export const FREE_CHAT_UPSTREAM_API_KEY =
+	process.env.FREE_CHAT_UPSTREAM_API_KEY?.trim() || undefined;
+/** The provider's id for the one model free accounts get. */
+export const FREE_CHAT_MODEL = process.env.FREE_CHAT_MODEL?.trim() || undefined;
+/** Prompts per account in each window. */
+export const FREE_CHAT_PROMPTS = Number(process.env.FREE_CHAT_PROMPTS ?? 10);
+/** Window length; it opens with the account's first prompt. */
+export const FREE_CHAT_WINDOW_MS = Number(
+	process.env.FREE_CHAT_WINDOW_MS ?? 86_400_000,
+);
+export const FREE_CHAT_MAX_OUTPUT_TOKENS = Number(
+	process.env.FREE_CHAT_MAX_OUTPUT_TOKENS ?? 1024,
+);
+export const FREE_CHAT_MAX_REQUEST_BYTES = Number(
+	process.env.FREE_CHAT_MAX_REQUEST_BYTES ?? 262_144,
+);
+
 /** When false, x402 payment endpoints return 503. Existing settlement records remain queryable. */
 export const FEATURE_X402_ACTIVE =
 	(process.env.FEATURE_X402_ACTIVE ?? "false") === "true";

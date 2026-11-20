@@ -504,6 +504,37 @@ export function buildOpenApiDocument(baseUrl: string) {
 					responses: { "409": { description: "Backfill retired" } },
 				},
 			},
+			"/chat/v1/chat/completions": {
+				post: {
+					summary: "Send a chat prompt within the free allowance",
+					description:
+						"OpenAI-style chat completion for a signed-up account. The model and the output length are set by the operator. Only an answered prompt counts against the allowance. Prompts and replies are not logged or stored.",
+					security: [{ apiKey: [] }],
+					responses: {
+						"200": { description: "The provider's reply, streamed if asked" },
+						"429": { description: "Allowance used up; see Retry-After" },
+						"502": { description: "The model provider failed; not counted" },
+						"503": { description: "No model provider configured" },
+					},
+				},
+			},
+			"/chat/v1/allowance": {
+				get: {
+					summary: "Free prompts left and when they reset",
+					security: [{ apiKey: [] }],
+					responses: { "200": { description: "Current allowance" } },
+				},
+			},
+			"/chat/v1/models": {
+				get: {
+					summary: "The model free accounts get",
+					security: [{ apiKey: [] }],
+					responses: {
+						"200": { description: "Model list" },
+						"503": { description: "No model provider configured" },
+					},
+				},
+			},
 			"/custody/workspace": {
 				get: {
 					summary: "Unified custody-first lending workspace snapshot",
