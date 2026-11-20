@@ -46,6 +46,12 @@ export function securityHeadersMiddleware(
 				"content-security-policy",
 				"default-src 'none'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
 			);
+		} else if (c.req.path === "/chat" || c.req.path.startsWith("/chat/")) {
+			// Chat page: its own files only. No inline code, nothing from elsewhere.
+			c.header(
+				"content-security-policy",
+				"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; font-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'",
+			);
 		} else if (c.req.path.startsWith("/console")) {
 			// Client console uses server-rendered inline scripts plus same-origin,
 			// integrity-bound AVAL modules and a same-origin decoder worker.

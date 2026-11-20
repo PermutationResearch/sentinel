@@ -8,6 +8,7 @@
 
 import { randomBytes } from "node:crypto";
 import { getAddress } from "viem";
+import { freeChatUpstreamFromEnv } from "./chat-provider.js";
 
 export const DEV_MODE = process.env.DEV_MODE === "true";
 /** Single-host, loopback-only Sentinel API for an owner-operated Hearth instance. */
@@ -362,14 +363,13 @@ export const FEATURE_ERC8004_ACTIVE =
 	(process.env.FEATURE_ERC8004_ACTIVE ?? "false") === "true";
 
 // ─── Free chat (/chat/v1/*) ───────────────────────────────────────────────────
-// The provider is OpenAI-compatible. Without all three of base URL, key and
-// model, chat answers 503.
-export const FREE_CHAT_UPSTREAM_BASE_URL =
-	process.env.FREE_CHAT_UPSTREAM_BASE_URL?.trim() || undefined;
-export const FREE_CHAT_UPSTREAM_API_KEY =
-	process.env.FREE_CHAT_UPSTREAM_API_KEY?.trim() || undefined;
-/** The provider's id for the one model free accounts get. */
-export const FREE_CHAT_MODEL = process.env.FREE_CHAT_MODEL?.trim() || undefined;
+// The provider and its one model come from FREE_CHAT_PROVIDER (a preset) or
+// FREE_CHAT_UPSTREAM_BASE_URL and FREE_CHAT_MODEL, plus
+// FREE_CHAT_UPSTREAM_API_KEY. See chat-provider.ts. Without them chat answers 503.
+export const FREE_CHAT_UPSTREAM = freeChatUpstreamFromEnv(process.env);
+/** The name shown on the chat page. */
+export const CHAT_APP_NAME =
+	process.env.CHAT_APP_NAME?.trim() || "Private Chat";
 /** Prompts per account in each window. */
 export const FREE_CHAT_PROMPTS = Number(process.env.FREE_CHAT_PROMPTS ?? 10);
 /** Window length; it opens with the account's first prompt. */

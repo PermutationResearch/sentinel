@@ -99,6 +99,7 @@ import {
 } from "./cache.js";
 import { callerToAgentId } from "./caller-agent-id.js";
 import { createChatAllowance } from "./chat-allowance.js";
+import { CHAT_APP_CSS, chatAppHtml, chatAppScript } from "./chat-app/page.js";
 import {
 	appendComplianceAuditEvent,
 	iso42001ReadinessStatus,
@@ -106,6 +107,7 @@ import {
 import {
 	assertProductionEnv,
 	BASE_URL,
+	CHAT_APP_NAME,
 	DEFAULT_INSPECT_TIMEOUT_MS,
 	DEV_MODE,
 	ERC8004_CHAIN_ID,
@@ -121,10 +123,8 @@ import {
 	FP_CACHE_TTL_MS,
 	FREE_CHAT_MAX_OUTPUT_TOKENS,
 	FREE_CHAT_MAX_REQUEST_BYTES,
-	FREE_CHAT_MODEL,
 	FREE_CHAT_PROMPTS,
-	FREE_CHAT_UPSTREAM_API_KEY,
-	FREE_CHAT_UPSTREAM_BASE_URL,
+	FREE_CHAT_UPSTREAM,
 	FREE_CHAT_WINDOW_MS,
 	getErc8004RegistryAddress,
 	INFERENCE_CENTS_PER_1K_TOKENS,
@@ -11621,7 +11621,103 @@ app.route("/admin", adminRouter);
 
 // ─── Free chat: one model, a daily allowance per account ─────────────────────
 
-app.use("/chat/v1/*", requireApiKey);
+/** The account behind the browser's session cookie, if it may use chat. */
+async function chatSessionUser(c: Context<HonoEnv>): Promise<User | undefined> {
+	const session = await readAuthSession(getCookie(c, DASHBOARD_COOKIE));
+	if (!session) return undefined;
+	if (
+		process.env.DATABASE_URL?.trim() &&
+		(await hasActiveMfaFactor(session.userId)) &&
+		session.assuranceLevel !== "aal2"
+	)
+		return undefined;
+	const user = await getUserByIdAuthoritative(session.userId);
+	return user && (DEV_MODE || user.emailVerified) ? user : undefined;
+}
+
+const chatPageHeaders = { "cache-control": "no-cache" };
+app.get("/chat", (c) =>
+	c.html(
+		chatAppHtml({
+			name: CHAT_APP_NAME,
+			prompts: FREE_CHAT_PROMPTS,
+			windowMs: FREE_CHAT_WINDOW_MS,
+		}),
+		200,
+		chatPageHeaders,
+	),
+);
+app.get("/chat/app.css", (c) =>
+	c.body(CHAT_APP_CSS, 200, {
+		...chatPageHeaders,
+		"content-type": "text/css; charset=utf-8",
+	}),
+);
+app.get("/chat/app.js", (c) =>
+	c.body(chatAppScript(), 200, {
+		...chatPageHeaders,
+		"content-type": "text/javascript; charset=utf-8",
+	}),
+);
+
+app.get("/chat/session", async (c) => {
+	const user = await chatSessionUser(c);
+	return c.json(
+		user ? { signedIn: true, email: user.email ?? null } : { signedIn: false },
+	);
+});
+
+// The account key is exchanged for an HTTP-only cookie, so the page's script
+// never holds a credential after sign-in.
+app.post("/chat/session", async (c) => {
+	const ip = extractClientIp(c, TRUST_PROXY);
+	const locked = await authLockoutRejectIfLocked(c, () => ip);
+	if (locked) return locked;
+	const body = await c.req.json().catch(() => null);
+	const apiKey = typeof body?.apiKey === "string" ? body.apiKey.trim() : "";
+	const user = apiKey ? await getUserByKeyAuthoritative(apiKey) : undefined;
+	if (!user || (!DEV_MODE && !user.emailVerified)) {
+		await authLockoutRecordFailure(ip);
+		return errorResponse(c, 401, "That key is not valid or not yet active");
+	}
+	await authLockoutClear(ip);
+	const issued = await issueAuthSession({
+		userId: user.id,
+		authMethod: user.authMethod === "privy" ? "privy" : "api_key",
+		ip,
+		userAgent: c.req.header("user-agent"),
+	});
+	setCookie(c, DASHBOARD_COOKIE, issued.token, {
+		httpOnly: true,
+		secure: !DEV_MODE,
+		sameSite: "Strict",
+		path: "/",
+		maxAge: Math.floor(DASHBOARD_SESSION_TTL_MS / 1_000),
+	});
+	return c.json({ signedIn: true, email: user.email ?? null });
+});
+
+app.post("/chat/session/logout", async (c) => {
+	const token = getCookie(c, DASHBOARD_COOKIE);
+	const session = await readAuthSession(token, { touch: false });
+	await revokeAuthSession(token, {
+		actorRef: session ? `user:${session.userId}` : "system:logout",
+		reason: "user logout",
+	});
+	deleteCookie(c, DASHBOARD_COOKIE, { path: "/", secure: !DEV_MODE });
+	return c.json({ signedIn: false });
+});
+
+// Chat takes an API key (for programs) or the page's session cookie. The
+// cookie is SameSite=Strict, so another site cannot spend a visitor's prompts.
+app.use("/chat/v1/*", async (c, next) => {
+	if (c.req.header("x-api-key") || c.req.header("authorization"))
+		return requireApiKey(c, next);
+	const user = await chatSessionUser(c);
+	if (!user) return errorResponse(c, 401, "Sign in to chat");
+	c.set("user", user);
+	return next();
+});
 app.route(
 	"/chat/v1",
 	createFreeChatRouter({
@@ -11629,16 +11725,7 @@ app.route(
 			limit: FREE_CHAT_PROMPTS,
 			windowMs: FREE_CHAT_WINDOW_MS,
 		}),
-		upstream:
-			FREE_CHAT_UPSTREAM_BASE_URL &&
-			FREE_CHAT_UPSTREAM_API_KEY &&
-			FREE_CHAT_MODEL
-				? {
-						baseUrl: FREE_CHAT_UPSTREAM_BASE_URL,
-						apiKey: FREE_CHAT_UPSTREAM_API_KEY,
-						model: FREE_CHAT_MODEL,
-					}
-				: undefined,
+		upstream: FREE_CHAT_UPSTREAM,
 		maxOutputTokens: FREE_CHAT_MAX_OUTPUT_TOKENS,
 		maxRequestBytes: FREE_CHAT_MAX_REQUEST_BYTES,
 		allowLoopbackHttp: DEV_MODE,

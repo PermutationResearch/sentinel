@@ -7,6 +7,10 @@ import test from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Hono } from "hono";
 import { createChatAllowance } from "../src/chat-allowance.js";
+import {
+	FREE_CHAT_PROVIDER_PRESETS,
+	freeChatUpstreamFromEnv,
+} from "../src/chat-provider.js";
 import { createFreeChatRouter } from "../src/routes/free-chat.js";
 import type { HonoEnv } from "../src/types.js";
 import type { User } from "../src/user-types.js";
@@ -305,6 +309,56 @@ test("the provider and the limits must be configured sensibly", () => {
 				maxRequestBytes: 1,
 			}),
 		/positive whole number/,
+	);
+});
+
+test("a provider preset supplies the address and model, and settings override it", () => {
+	const key = { FREE_CHAT_UPSTREAM_API_KEY: " provider-key " };
+	assert.deepEqual(
+		freeChatUpstreamFromEnv({ ...key, FREE_CHAT_PROVIDER: "Tinfoil" }),
+		{
+			baseUrl: "https://inference.tinfoil.sh/v1",
+			apiKey: "provider-key",
+			model: "deepseek-v4-1-flash",
+		},
+	);
+	for (const [name, preset] of Object.entries(FREE_CHAT_PROVIDER_PRESETS)) {
+		const upstream = freeChatUpstreamFromEnv({
+			...key,
+			FREE_CHAT_PROVIDER: name,
+		});
+		assert.equal(upstream?.baseUrl, preset.baseUrl);
+		assert.match(preset.baseUrl, /^https:\/\/[^/]+\/v1$/);
+		assert.match(preset.model, /deepseek.*v4[.-]1.*flash/i, name);
+		// Each preset must be accepted by the route's own address check.
+		createFreeChatRouter({
+			allowance: createChatAllowance({ limit: 1, windowMs: 1000 }),
+			upstream,
+			maxOutputTokens: 64,
+			maxRequestBytes: 2000,
+		});
+	}
+	assert.deepEqual(
+		freeChatUpstreamFromEnv({
+			...key,
+			FREE_CHAT_PROVIDER: "phala",
+			FREE_CHAT_MODEL: "other/model",
+		}),
+		{
+			baseUrl: "https://inference.phala.com/v1",
+			apiKey: "provider-key",
+			model: "other/model",
+		},
+	);
+	assert.equal(
+		freeChatUpstreamFromEnv({ FREE_CHAT_PROVIDER: "near" }),
+		undefined,
+		"no key, no chat",
+	);
+	assert.equal(freeChatUpstreamFromEnv({ ...key }), undefined);
+	assert.throws(
+		() => freeChatUpstreamFromEnv({ ...key, FREE_CHAT_PROVIDER: "tinfoyl" }),
+		/must be one of: tinfoil, phala, near/,
 	);
 });
 
