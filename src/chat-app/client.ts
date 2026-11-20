@@ -14,6 +14,7 @@ export function chatClient(): void {
 		title: string;
 		updatedAt: number;
 		messages: Message[];
+		pinned?: boolean;
 	};
 	type Allowance = {
 		limit: number;
@@ -34,6 +35,37 @@ export function chatClient(): void {
 		node.className = className;
 		if (text !== undefined) node.textContent = text;
 		return node;
+	};
+
+	// Icons are built from path data with DOM calls; the page never parses HTML.
+	// The SVG namespace is read from an icon already in the page.
+	const SVG_NS = document.querySelector("#hide-side svg")?.namespaceURI ?? "";
+	const icon = (paths: string[]): SVGSVGElement => {
+		const svg = document.createElementNS(SVG_NS, "svg") as SVGSVGElement;
+		svg.setAttribute("viewBox", "0 0 24 24");
+		svg.setAttribute("aria-hidden", "true");
+		for (const d of paths) {
+			const path = document.createElementNS(SVG_NS, "path");
+			path.setAttribute("d", d);
+			svg.append(path);
+		}
+		return svg;
+	};
+	const ICONS = {
+		chat: [
+			"M20 11.5a7.5 7.5 0 0 1-10.9 6.7L4 19.5l1.3-4.6A7.5 7.5 0 1 1 20 11.5Z",
+		],
+		more: ["M5 12h.01", "M12 12h.01", "M19 12h.01"],
+		rename: ["M12 20h8", "M16.4 3.6a2 2 0 0 1 2.9 2.9L7.5 18.3 4 19.2l.9-3.5Z"],
+		pin: [
+			"M12 17v5",
+			"M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.8a2 2 0 0 0-1.1-1.8l-1.8-.9a2 2 0 0 1-1.1-1.8V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1Z",
+		],
+		trash: [
+			"M3 6h18",
+			"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6",
+			"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2",
+		],
 	};
 
 	const app = byId<HTMLDivElement>("app");
@@ -247,32 +279,430 @@ export function chatClient(): void {
 		thread.scrollTop = thread.scrollHeight;
 	}
 
+	// ─── Sidebar ──────────────────────────────────────────────────────────────
+
+	let renaming: Chat | null = null;
+	let menu: { box: HTMLDivElement; owner: HTMLButtonElement } | null = null;
+
+	function closeMenu(returnFocus = false): void {
+		if (!menu) return;
+		const { box, owner } = menu;
+		menu = null;
+		box.remove();
+		owner.setAttribute("aria-expanded", "false");
+		if (returnFocus && owner.isConnected) owner.focus();
+	}
+
+	function deleteChat(chat: Chat): void {
+		chats = chats.filter((other) => other !== chat);
+		if (active === chat) active = null;
+		saveChats();
+		render();
+	}
+
+	function openMenu(chat: Chat, owner: HTMLButtonElement): void {
+		closeMenu();
+		const box = make("div", "chat-menu");
+		box.setAttribute("role", "menu");
+		box.setAttribute("aria-label", `Actions for ${chat.title}`);
+		const item = (
+			label: string,
+			paths: string[],
+			action: (button: HTMLButtonElement) => void,
+			danger = false,
+		): HTMLButtonElement => {
+			const button = make(
+				"button",
+				danger ? "chat-menu-item danger" : "chat-menu-item",
+			);
+			button.type = "button";
+			button.setAttribute("role", "menuitem");
+			button.append(icon(paths), make("span", "", label));
+			button.addEventListener("click", () => action(button));
+			return button;
+		};
+		const remove = item(
+			"Delete",
+			ICONS.trash,
+			(button) => {
+				// Chats live only in this browser, so deleting asks twice.
+				if (button.dataset.armed !== "true") {
+					button.dataset.armed = "true";
+					(button.lastChild as HTMLElement).textContent =
+						"Click again to delete";
+					return;
+				}
+				closeMenu();
+				deleteChat(chat);
+			},
+			true,
+		);
+		// A chat that is still answering cannot be deleted.
+		remove.disabled = streaming !== null && chat === active;
+		box.append(
+			item("Rename", ICONS.rename, () => {
+				closeMenu();
+				renaming = chat;
+				renameDraft = chat.title;
+				renderChats();
+			}),
+			item(chat.pinned ? "Unpin" : "Pin", ICONS.pin, () => {
+				closeMenu(true);
+				chat.pinned = !chat.pinned;
+				saveChats();
+				renderChats();
+			}),
+			make("div", "chat-menu-sep"),
+			remove,
+		);
+		box.addEventListener("keydown", (event) => {
+			const items = [
+				...box.querySelectorAll<HTMLButtonElement>(
+					".chat-menu-item:not(:disabled)",
+				),
+			];
+			const at = items.indexOf(document.activeElement as HTMLButtonElement);
+			if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+				event.preventDefault();
+				const step = event.key === "ArrowDown" ? 1 : -1;
+				items[(at + step + items.length) % items.length]?.focus();
+			} else if (event.key === "Escape") {
+				event.preventDefault();
+				event.stopPropagation();
+				closeMenu(true);
+			} else if (event.key === "Tab") {
+				closeMenu();
+			}
+		});
+		document.body.append(box);
+		const anchor = owner.getBoundingClientRect();
+		const below = anchor.bottom + 4;
+		box.style.left = `${Math.max(8, Math.min(anchor.left, innerWidth - box.offsetWidth - 8))}px`;
+		box.style.top = `${below + box.offsetHeight > innerHeight - 8 ? anchor.top - box.offsetHeight - 4 : below}px`;
+		owner.setAttribute("aria-expanded", "true");
+		menu = { box, owner };
+		box.querySelector<HTMLButtonElement>(".chat-menu-item")?.focus();
+	}
+
+	// The name being typed survives a redraw of the list (a reply finishing).
+	let renameDraft = "";
+	let redrawing = false;
+
+	function renameRow(chat: Chat): HTMLInputElement {
+		const field = make("input", "chat-rename");
+		field.value = renameDraft;
+		field.maxLength = 120;
+		field.setAttribute("aria-label", "Chat name");
+		const finish = (save: boolean) => {
+			if (renaming !== chat) return;
+			renaming = null;
+			const title = field.value.trim();
+			if (save && title && title !== chat.title) {
+				chat.title = title;
+				saveChats();
+			}
+			renderChats();
+		};
+		field.addEventListener("input", () => {
+			renameDraft = field.value;
+		});
+		field.addEventListener("keydown", (event) => {
+			if (event.key === "Enter") finish(true);
+			else if (event.key === "Escape") {
+				event.stopPropagation();
+				finish(false);
+			}
+		});
+		field.addEventListener("blur", () => {
+			if (!redrawing) finish(true);
+		});
+		return field;
+	}
+
 	function renderChats(): void {
+		closeMenu();
+		redrawing = true;
 		chatList.replaceChildren();
-		for (const chat of chats) {
+		redrawing = false;
+		const ordered = [
+			...chats.filter((chat) => chat.pinned),
+			...chats.filter((chat) => !chat.pinned),
+		];
+		for (const chat of ordered) {
 			const row = make("div", "chat-row");
 			row.dataset.active = String(chat === active);
-			const open = make("button", "chat-open", chat.title);
+			row.dataset.pinned = String(Boolean(chat.pinned));
+			if (chat === renaming) {
+				const field = renameRow(chat);
+				row.append(field);
+				chatList.append(row);
+				field.focus();
+				field.select();
+				continue;
+			}
+			const open = make("button", "chat-open");
 			open.type = "button";
+			open.title = chat.title;
+			open.append(
+				icon(chat.pinned ? ICONS.pin : ICONS.chat),
+				make("span", "", chat.title),
+			);
+			if (chat === active) open.setAttribute("aria-current", "true");
 			open.addEventListener("click", () => {
 				if (streaming) return;
 				active = chat;
 				render();
+				closeDrawer();
 			});
-			const remove = make("button", "chat-remove", "×");
-			remove.type = "button";
-			remove.setAttribute("aria-label", `Delete chat: ${chat.title}`);
-			remove.addEventListener("click", () => {
-				if (streaming) return;
-				chats = chats.filter((other) => other !== chat);
-				if (active === chat) active = null;
-				saveChats();
-				render();
+			const more = make("button", "chat-more");
+			more.type = "button";
+			more.setAttribute("aria-label", `More actions for ${chat.title}`);
+			more.setAttribute("aria-haspopup", "menu");
+			more.setAttribute("aria-expanded", "false");
+			more.append(icon(ICONS.more));
+			more.addEventListener("click", (event) => {
+				event.stopPropagation();
+				if (menu?.owner === more) closeMenu();
+				else openMenu(chat, more);
 			});
-			row.append(open, remove);
+			row.append(open, more);
 			chatList.append(row);
 		}
 	}
+
+	// The sidebar's width and whether it is hidden are remembered in this
+	// browser. On a phone it is a drawer that opens over the page instead.
+	const SIDE_PREF = "private-chat.sidebar.v1";
+	const SIDE_WIDTH_PREF = "private-chat.sidebar-width.v1";
+	const SIDE_DEFAULT = 272;
+	const SIDE_MIN = 220;
+	const SIDE_MAX = 400;
+	// Dragging the edge past half the minimum hides the sidebar; coming back
+	// past a slightly larger width in the same drag shows it again, so a
+	// pointer resting near the line cannot make it flicker.
+	const COLLAPSE_BELOW = 110;
+	const REOPEN_ABOVE = 130;
+	const narrow = window.matchMedia("(max-width: 720px)");
+	const scrim = byId<HTMLDivElement>("scrim");
+	const side = byId<HTMLElement>("side");
+	const edge = byId<HTMLDivElement>("side-resize");
+	let sideHidden = false;
+	let sideWidth = SIDE_DEFAULT;
+	try {
+		sideHidden = localStorage.getItem(SIDE_PREF) === "hidden";
+		const saved = Number(localStorage.getItem(SIDE_WIDTH_PREF));
+		if (saved >= SIDE_MIN && saved <= SIDE_MAX) sideWidth = saved;
+	} catch {
+		// Storage blocked: the sidebar starts open at its usual width.
+	}
+
+	type SideDrag = {
+		start: number;
+		from: number;
+		live: number;
+		hidden: boolean;
+		wasHidden: boolean;
+		wasWidth: number;
+		moved: boolean;
+		narrow: boolean;
+		closing: boolean;
+	};
+	let drag: SideDrag | null = null;
+	let animateTimer = 0;
+
+	const sideMax = () =>
+		Math.max(SIDE_MIN, Math.min(SIDE_MAX, innerWidth - 320));
+
+	function applySide(): void {
+		// A phone's drawer covers the page, so only the desktop width leaves
+		// room for the chat; the stylesheet caps the drawer at 85% of the screen.
+		const width = narrow.matches
+			? sideWidth
+			: drag
+				? drag.live
+				: Math.min(sideWidth, sideMax());
+		app.style.setProperty("--side-w", `${width}px`);
+		app.classList.toggle("side-collapsed", sideHidden && !narrow.matches);
+		edge.setAttribute("aria-valuenow", String(Math.min(sideWidth, sideMax())));
+		if (!narrow.matches) {
+			app.classList.remove("side-open");
+			scrim.hidden = true;
+		}
+	}
+
+	function saveSide(): void {
+		try {
+			localStorage.setItem(SIDE_PREF, sideHidden ? "hidden" : "shown");
+			localStorage.setItem(SIDE_WIDTH_PREF, String(sideWidth));
+		} catch {
+			// Storage blocked: the choice lasts for this visit.
+		}
+	}
+
+	function closeDrawer(): void {
+		if (!narrow.matches) return;
+		app.classList.remove("side-open");
+		scrim.hidden = true;
+	}
+
+	function setSide(open: boolean): void {
+		closeMenu();
+		if (narrow.matches) {
+			app.classList.toggle("side-open", open);
+			scrim.hidden = !open;
+			byId<HTMLButtonElement>(open ? "new-chat" : "show-side").focus();
+			return;
+		}
+		sideHidden = !open;
+		applySide();
+		saveSide();
+		byId<HTMLButtonElement>(open ? "hide-side" : "show-side").focus();
+	}
+
+	/** Hiding or showing in the middle of a drag slides; resizing follows the pointer. */
+	function animateSide(): void {
+		app.classList.add("side-animating");
+		clearTimeout(animateTimer);
+		animateTimer = window.setTimeout(
+			() => app.classList.remove("side-animating"),
+			240,
+		);
+	}
+
+	edge.addEventListener("pointerdown", (event) => {
+		if (event.button !== 0) return;
+		closeMenu();
+		const shown = side.getBoundingClientRect().width;
+		drag = {
+			start: event.clientX,
+			from: shown,
+			live: Math.max(SIDE_MIN, Math.min(sideWidth, shown || sideWidth)),
+			hidden: sideHidden,
+			wasHidden: sideHidden,
+			wasWidth: sideWidth,
+			moved: false,
+			narrow: narrow.matches,
+			closing: false,
+		};
+		edge.setPointerCapture(event.pointerId);
+		app.classList.add("is-resizing");
+		event.preventDefault();
+	});
+
+	edge.addEventListener("pointermove", (event) => {
+		if (!drag) return;
+		const dx = event.clientX - drag.start;
+		if (Math.abs(dx) > 2) drag.moved = true;
+		if (drag.narrow) {
+			// The drawer follows the finger to the left, and shuts on release
+			// once it has gone far enough.
+			const shift = Math.min(0, dx);
+			side.style.transform = `translateX(${shift}px)`;
+			drag.closing = shift < -Math.min(120, drag.from * 0.3);
+			return;
+		}
+		const requested = drag.from + dx;
+		drag.hidden = drag.hidden
+			? requested <= REOPEN_ABOVE
+			: requested < COLLAPSE_BELOW;
+		if (!drag.hidden)
+			drag.live = Math.max(SIDE_MIN, Math.min(sideMax(), requested));
+		if (sideHidden !== drag.hidden) animateSide();
+		sideHidden = drag.hidden;
+		applySide();
+	});
+
+	function finishDrag(pointerId: number, cancelled = false): void {
+		if (!drag) return;
+		const done = drag;
+		drag = null;
+		app.classList.remove("is-resizing");
+		if (edge.hasPointerCapture(pointerId))
+			edge.releasePointerCapture(pointerId);
+		if (done.narrow) {
+			side.style.transform = "";
+			if (!cancelled && done.closing) setSide(false);
+			return;
+		}
+		if (cancelled || !done.moved) {
+			sideHidden = done.wasHidden;
+			sideWidth = done.wasWidth;
+		} else {
+			sideHidden = done.hidden;
+			if (!done.hidden) sideWidth = done.live;
+		}
+		applySide();
+		saveSide();
+	}
+
+	edge.addEventListener("pointerup", (event) => finishDrag(event.pointerId));
+	edge.addEventListener("pointercancel", (event) =>
+		finishDrag(event.pointerId, true),
+	);
+	edge.addEventListener("lostpointercapture", (event) =>
+		finishDrag(event.pointerId),
+	);
+	// A drag never outlives the window losing focus, so the cursor cannot stick.
+	window.addEventListener("blur", () => finishDrag(-1));
+	edge.addEventListener("dblclick", () => {
+		sideWidth = SIDE_DEFAULT;
+		sideHidden = false;
+		applySide();
+		saveSide();
+	});
+	edge.addEventListener("keydown", (event) => {
+		if (narrow.matches) return;
+		if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+		event.preventDefault();
+		const left = event.key === "ArrowLeft";
+		if (left && !sideHidden && sideWidth <= SIDE_MIN) sideHidden = true;
+		else if (!left && sideHidden) sideHidden = false;
+		else if (!sideHidden)
+			sideWidth = Math.max(
+				SIDE_MIN,
+				Math.min(sideMax(), sideWidth + (left ? -10 : 10)),
+			);
+		applySide();
+		saveSide();
+		if (sideHidden) byId<HTMLButtonElement>("show-side").focus();
+	});
+
+	applySide();
+	// Animate only changes made after the page has drawn.
+	requestAnimationFrame(() => app.classList.add("side-ready"));
+	narrow.addEventListener("change", applySide);
+	window.addEventListener("resize", () => {
+		if (!drag) applySide();
+	});
+	byId<HTMLButtonElement>("hide-side").addEventListener("click", () =>
+		setSide(false),
+	);
+	byId<HTMLButtonElement>("show-side").addEventListener("click", () =>
+		setSide(true),
+	);
+	scrim.addEventListener("click", () => setSide(false));
+	document.addEventListener("pointerdown", (event) => {
+		if (menu && !menu.box.contains(event.target as Node)) {
+			if (!menu.owner.contains(event.target as Node)) closeMenu();
+		}
+	});
+	document.addEventListener("keydown", (event) => {
+		if (event.key === "Escape" && !menu && app.classList.contains("side-open"))
+			setSide(false);
+		// Cmd/Ctrl+B hides or shows the sidebar, as in Research Chat.
+		if (
+			(event.metaKey || event.ctrlKey) &&
+			!event.altKey &&
+			event.key.toLowerCase() === "b"
+		) {
+			event.preventDefault();
+			setSide(
+				narrow.matches ? !app.classList.contains("side-open") : sideHidden,
+			);
+		}
+	});
+	window.addEventListener("resize", () => closeMenu());
+	chatList.addEventListener("scroll", () => closeMenu());
 
 	function render(): void {
 		renderChats();
@@ -423,6 +853,7 @@ export function chatClient(): void {
 		active = null;
 		notice.textContent = "";
 		render();
+		closeDrawer();
 		promptBox.focus();
 	});
 
