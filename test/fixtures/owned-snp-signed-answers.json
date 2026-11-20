@@ -1,0 +1,42 @@
+{
+	"note": "Produced by the Research Chat owned-snp gateway and transport with a synthetic quote. Not hardware evidence.",
+	"policy": {
+		"measurement": "abababababababababababababababababababababababababababababababababababababababababababababababab",
+		"minimum_tcb": "72057594037927936",
+		"minimum_launch_tcb": "72057594037927936"
+	},
+	"calls": [
+		{
+			"answer": "The first synthetic answer.",
+			"receipt": {
+				"version": "owned-snp.answer-receipt.v1",
+				"scope": "amd-sev-snp-cpu",
+				"measurement": "abababababababababababababababababababababababababababababababababababababababababababababababab",
+				"attestation": "c3ludGhldGljIHF1b3RlLCBub3QgaGFyZHdhcmUgZXZpZGVuY2U=",
+				"nonce": "9484fb1d6887edf7665865c669830b09c9993cfcd4059aa37a519db82ee37740",
+				"tls_key_sha256": "59c9aa532a341c192bdc9d229088c3fc9eebc57559325b0884ecba77fe2c7720",
+				"answer_key": "456624ce5a5f1480a7a6078ec2b1d6127bb83324a1d5cfbe04f39f9f123b7bd6",
+				"request_sha256": "6c20a22e77ec9c201cf6bdf8522cb0436b2d54b4fda791c0154111778f3bcbfa",
+				"answer_sha256": "645db36b0367b10c2c65276ac518e742e2809701b734f3c6ac22b32c5f6fd2c5",
+				"signed_at": 1795119266,
+				"signature": "1XDbfDEeiExQeMoAX0Q1k2EJTe6JufEhY9BSYkveYCdLJ41GLXItfxEt7rhAMFtx6Bx2eMG5GWDxjGFT9yMOAQ=="
+			}
+		},
+		{
+			"answer": "A second synthetic answer — with ünïcode.",
+			"receipt": {
+				"version": "owned-snp.answer-receipt.v1",
+				"scope": "amd-sev-snp-cpu",
+				"measurement": "abababababababababababababababababababababababababababababababababababababababababababababababab",
+				"attestation": "c3ludGhldGljIHF1b3RlLCBub3QgaGFyZHdhcmUgZXZpZGVuY2U=",
+				"nonce": "7f5e92ce82db6f67e831a49ce41af5eb650e3f9ea0fa4c1e7628d5748ed01f89",
+				"tls_key_sha256": "59c9aa532a341c192bdc9d229088c3fc9eebc57559325b0884ecba77fe2c7720",
+				"answer_key": "456624ce5a5f1480a7a6078ec2b1d6127bb83324a1d5cfbe04f39f9f123b7bd6",
+				"request_sha256": "1a16e9c32f302b3071b2c89227d973b07c90d265e1c496cc1397e07f6b93e1a7",
+				"answer_sha256": "462c16eb501cb90823cb2bc35267ba66d307280e394b0d7cbaae1bad53ef80c3",
+				"signed_at": 1795119266,
+				"signature": "CjP+H2/QiNbXLTYCTtMUeN8MNq38bxioJukTYX8kUG98yDFgWkOTndaOvLmZdQOa2aeYGtC7S64nRwalJwx/Bw=="
+			}
+		}
+	]
+}
