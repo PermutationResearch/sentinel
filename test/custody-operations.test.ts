@@ -126,6 +126,50 @@ test("agent security history is durable and fails closed after tampering", async
 	}
 });
 
+test("bootstrapping an organization that already exists is refused", async () => {
+	const directory = mkdtempSync(join(tmpdir(), "rep-custody-bootstrap-"));
+	process.env.CUSTODY_AUTHORITY_FILE = join(directory, "authority.json");
+	const bootstrap = (organizationId: string, principalId: string) =>
+		grantCustodyMembership({
+			organizationId,
+			principalId,
+			roles: ["organization_admin", "security_officer"],
+			grantedByPrincipalId: principalId,
+			bootstrap: true,
+		});
+	try {
+		await bootstrap("org_bootstrap_a", "user:founder");
+		await assert.rejects(
+			bootstrap("org_bootstrap_a", "user:intruder"),
+			/Organization already exists/,
+			"a second person cannot bootstrap themselves into it",
+		);
+		await assert.rejects(
+			bootstrap("org_bootstrap_a", "user:founder"),
+			/Organization already exists/,
+		);
+		assert.deepEqual(
+			(await listCustodyMemberships("org_bootstrap_a")).map(
+				(membership) => membership.principalId,
+			),
+			["user:founder"],
+		);
+
+		// An existing member still adds people, and other organizations are free.
+		await grantCustodyMembership({
+			organizationId: "org_bootstrap_a",
+			principalId: "user:colleague",
+			roles: ["asset_operator"],
+			grantedByPrincipalId: "user:founder",
+		});
+		await bootstrap("org_bootstrap_b", "user:intruder");
+		assert.equal((await listCustodyMemberships("org_bootstrap_a")).length, 2);
+	} finally {
+		rmSync(directory, { recursive: true, force: true });
+		delete process.env.CUSTODY_AUTHORITY_FILE;
+	}
+});
+
 test("custody authority is organization-scoped and rejects cross-tenant roles", async () => {
 	const directory = mkdtempSync(join(tmpdir(), "rep-custody-authority-"));
 	process.env.CUSTODY_AUTHORITY_FILE = join(directory, "authority.json");
