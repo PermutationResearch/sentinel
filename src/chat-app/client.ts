@@ -39,6 +39,7 @@ export function chatClient(): void {
 	const app = byId<HTMLDivElement>("app");
 	const authView = byId<HTMLElement>("auth");
 	const chatView = byId<HTMLElement>("chat");
+	const plansView = byId<HTMLElement>("plans");
 	const thread = byId<HTMLDivElement>("thread");
 	const chatList = byId<HTMLElement>("chats");
 	const promptBox = byId<HTMLTextAreaElement>("prompt");
@@ -46,7 +47,6 @@ export function chatClient(): void {
 	const notice = byId<HTMLDivElement>("notice");
 	const meter = byId<HTMLDivElement>("allowance");
 	const authError = byId<HTMLDivElement>("auth-error");
-	const reveal = byId<HTMLDivElement>("reveal");
 	const clearButton = byId<HTMLButtonElement>("clear-chats");
 	const assistantName = app.dataset.name ?? "Assistant";
 	// Encrypted mode: prompts are sealed in this browser for a verified enclave.
@@ -63,14 +63,20 @@ export function chatClient(): void {
 	};
 	let secure: SecureConnection | null = null;
 
-	let chats = loadChats();
+	// History is kept per account, so people sharing a browser never see each
+	// other's chats. Nothing is loaded until an account is signed in.
+	let storeKey = "";
+	let chats: Chat[] = [];
 	let active: Chat | null = null;
 	let allowance: Allowance | null = null;
 	let streaming: AbortController | null = null;
 
 	function loadChats(): Chat[] {
 		try {
-			const stored: unknown = JSON.parse(localStorage.getItem(STORE) ?? "[]");
+			if (!storeKey) return [];
+			const stored: unknown = JSON.parse(
+				localStorage.getItem(storeKey) ?? "[]",
+			);
 			return Array.isArray(stored) ? (stored as Chat[]) : [];
 		} catch {
 			return [];
@@ -79,7 +85,7 @@ export function chatClient(): void {
 
 	function saveChats(): void {
 		try {
-			localStorage.setItem(STORE, JSON.stringify(chats));
+			if (storeKey) localStorage.setItem(storeKey, JSON.stringify(chats));
 		} catch {
 			// Storage is full or blocked: the chats last for this visit only.
 		}
@@ -172,7 +178,7 @@ export function chatClient(): void {
 			void refreshAllowance();
 			return;
 		}
-		const left = `${allowance.remaining} of ${allowance.limit} free prompts left`;
+		const left = `${allowance.remaining} of ${allowance.limit} prompts left today`;
 		meter.textContent = allowance.resetsAt
 			? `${left} · resets in ${timeLeft(allowance.resetsAt)}`
 			: left;
@@ -274,9 +280,10 @@ export function chatClient(): void {
 		sendButton.textContent = streaming ? "Stop" : "Send";
 	}
 
-	function show(view: "auth" | "chat"): void {
+	function show(view: "auth" | "chat" | "plans"): void {
 		authView.hidden = view !== "auth";
 		chatView.hidden = view !== "chat";
+		plansView.hidden = view !== "plans";
 		app.dataset.state = view;
 		if (view === "chat") promptBox.focus();
 	}
@@ -362,8 +369,8 @@ export function chatClient(): void {
 			else if (response.status === 401) show("auth");
 			else if (response.status === 429)
 				failure = allowance?.resetsAt
-					? `Free prompts are used up. They reset in ${timeLeft(allowance.resetsAt)}.`
-					: "Free prompts are used up for now.";
+					? `Today's prompts are used up. They reset in ${timeLeft(allowance.resetsAt)}, or see Plans for more.`
+					: "Today's prompts are used up. See Plans for more.";
 			else if (response.status === 413)
 				failure = "This chat is too long to send. Start a new chat.";
 			else failure = await errorText(response, "The model could not answer.");
@@ -445,7 +452,10 @@ export function chatClient(): void {
 			return;
 		}
 		byId<HTMLSpanElement>("account").textContent = session.email ?? "Signed in";
-		await refreshAllowance();
+		storeKey = `${STORE}:${(session.email ?? "account").toLowerCase()}`;
+		chats = loadChats();
+		active = null;
+		await Promise.all([refreshAllowance(), loadPlans()]);
 		render();
 		show("chat");
 		if (encrypted) void connectSecure();
@@ -458,36 +468,61 @@ export function chatClient(): void {
 		return false;
 	}
 
-	byId<HTMLFormElement>("signup-form").addEventListener(
+	byId<HTMLFormElement>("email-form").addEventListener(
 		"submit",
 		async (event) => {
 			event.preventDefault();
 			authError.textContent = "";
 			const email = byId<HTMLInputElement>("email").value.trim();
-			const response = await api("/auth/register", { email });
+			const captcha = document.querySelector<HTMLInputElement>(
+				'[name="cf-turnstile-response"]',
+			);
+			const response = await api("/chat/login", {
+				email,
+				captchaToken: captcha?.value || undefined,
+			});
+			// A check token works once.
+			(
+				window as unknown as { turnstile?: { reset(): void } }
+			).turnstile?.reset();
 			if (!response.ok) {
 				authError.textContent = await errorText(
 					response,
-					"The account could not be created.",
+					"The link could not be sent.",
 				);
 				return;
 			}
-			const created = (await response.json()) as {
-				apiKey?: string;
+			const sent = (await response.json()) as {
 				message?: string;
+				devLink?: string;
 			};
-			if (!created.apiKey) {
-				authError.textContent =
-					created.message ??
-					"Check your email to activate the account, then sign in with your key.";
-				return;
-			}
-			if (!(await signIn(created.apiKey))) return;
-			byId<HTMLElement>("reveal-key").textContent = created.apiKey;
+			byId<HTMLElement>("link-sent-text").textContent =
+				sent.message ?? "A sign-in link is on its way.";
+			const devLink = byId<HTMLAnchorElement>("dev-link");
+			devLink.hidden = !sent.devLink;
+			if (sent.devLink) devLink.href = sent.devLink;
 			byId<HTMLElement>("auth-forms").hidden = true;
-			reveal.hidden = false;
+			byId<HTMLElement>("link-sent").hidden = false;
 		},
 	);
+
+	byId<HTMLButtonElement>("link-again").addEventListener("click", () => {
+		byId<HTMLElement>("link-sent").hidden = true;
+		byId<HTMLElement>("auth-forms").hidden = false;
+	});
+
+	/** A sign-in link puts its token after "#", which never reaches a server. */
+	async function redeemLink(): Promise<void> {
+		const token = new URLSearchParams(location.hash.slice(1)).get("login");
+		if (!token) return;
+		history.replaceState(null, "", location.pathname + location.search);
+		const response = await api("/chat/login/verify", { token });
+		if (!response.ok)
+			authError.textContent = await errorText(
+				response,
+				"This sign-in link did not work.",
+			);
+	}
 
 	byId<HTMLFormElement>("key-form").addEventListener(
 		"submit",
@@ -502,21 +537,141 @@ export function chatClient(): void {
 		},
 	);
 
-	byId<HTMLButtonElement>("reveal-continue").addEventListener("click", () => {
-		byId<HTMLElement>("reveal-key").textContent = "";
-		reveal.hidden = true;
-		byId<HTMLElement>("auth-forms").hidden = false;
-		void enter();
-	});
-
 	byId<HTMLButtonElement>("sign-out").addEventListener("click", async () => {
 		streaming?.abort();
 		await api("/chat/session/logout", {});
 		allowance = null;
+		storeKey = "";
+		chats = [];
+		active = null;
+		render();
 		showAllowance();
 		show("auth");
 	});
 
+	// ─── Plans ────────────────────────────────────────────────────────────────
+
+	type Plan = {
+		id: string;
+		name: string;
+		monthlyPrice: number;
+		promptsPerDay: number;
+	};
+	type PlanList = {
+		current: string;
+		devMode: boolean;
+		canManage: boolean;
+		plans: Plan[];
+	};
+	const planGrid = byId<HTMLDivElement>("plan-grid");
+	const plansError = byId<HTMLDivElement>("plans-error");
+
+	async function goTo(path: string, body: unknown): Promise<void> {
+		plansError.textContent = "";
+		const response = await api(path, body);
+		const result = (await response.json().catch(() => ({}))) as {
+			url?: string;
+			applied?: boolean;
+			error?: unknown;
+		};
+		if (!response.ok) {
+			plansError.textContent =
+				typeof result.error === "string" ? result.error : "That did not work.";
+			return;
+		}
+		if (result.url) {
+			// Stripe's own page; it sends the browser back here afterwards.
+			location.assign(result.url);
+			return;
+		}
+		if (result.applied) {
+			await Promise.all([loadPlans(), refreshAllowance()]);
+			show("chat");
+		}
+	}
+
+	function renderPlans(list: PlanList): void {
+		const current = list.plans.find((plan) => plan.id === list.current);
+		byId<HTMLSpanElement>("plan-name").textContent = current
+			? `${current.name} plan`
+			: "";
+		planGrid.replaceChildren();
+		const subscribed = list.current !== "free";
+		for (const plan of list.plans) {
+			const card = make("div", "plan-card");
+			card.dataset.current = String(plan.id === list.current);
+			card.append(
+				make("div", "plan-title", plan.name),
+				make("div", "plan-price", `$${plan.monthlyPrice} / month`),
+				make("div", "plan-detail", `${plan.promptsPerDay} prompts a day`),
+			);
+			const button = make("button", "btn btn-block");
+			button.type = "button";
+			if (plan.id === list.current) {
+				button.textContent = "Your plan";
+				button.disabled = true;
+			} else if (subscribed && !list.devMode) {
+				// Changing or cancelling a subscription happens on Stripe's page.
+				button.textContent = "Change in Manage subscription";
+				button.disabled = true;
+			} else if (plan.id === "free" && !list.devMode) {
+				button.textContent = "Included";
+				button.disabled = true;
+			} else {
+				button.textContent = `Choose ${plan.name}`;
+				if (plan.monthlyPrice > 0) button.classList.add("btn-primary");
+				button.addEventListener("click", () => {
+					button.disabled = true;
+					void goTo("/chat/billing/checkout", { plan: plan.id }).finally(() => {
+						button.disabled = false;
+					});
+				});
+			}
+			card.append(button);
+			planGrid.append(card);
+		}
+		if (list.canManage) {
+			const manage = make("button", "btn", "Manage subscription");
+			manage.type = "button";
+			manage.addEventListener("click", () => {
+				void goTo("/chat/billing/portal", {});
+			});
+			planGrid.append(manage);
+		}
+		byId<HTMLParagraphElement>("plans-note").textContent = list.devMode
+			? "Development mode: choosing a plan switches it at once, with no payment."
+			: "Payment is handled by Stripe. Your chats are not linked to your payment and stay encrypted.";
+	}
+
+	async function loadPlans(): Promise<void> {
+		const response = await api("/chat/billing/plans");
+		if (response.ok) renderPlans((await response.json()) as PlanList);
+	}
+
+	byId<HTMLButtonElement>("open-plans").addEventListener("click", () => {
+		if (streaming) return;
+		plansError.textContent = "";
+		void loadPlans();
+		show("plans");
+	});
+	byId<HTMLButtonElement>("close-plans").addEventListener("click", () => {
+		show("chat");
+	});
+
+	// Back from Stripe's payment page.
+	const billing = new URLSearchParams(location.search).get("billing");
+	if (billing) {
+		notice.textContent =
+			billing === "success"
+				? "Payment received. Your plan updates within a minute."
+				: "Payment cancelled. Nothing was charged.";
+		history.replaceState(null, "", location.pathname);
+	}
+
 	setInterval(showAllowance, 30_000);
-	void enter();
+	void redeemLink().then(enter);
+	// A link opened while this page is already showing changes only the "#".
+	window.addEventListener("hashchange", () => {
+		if (location.hash.startsWith("#login=")) void redeemLink().then(enter);
+	});
 }

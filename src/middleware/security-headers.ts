@@ -6,8 +6,13 @@ export function securityHeadersMiddleware(
 	options: {
 		/** Extra addresses the chat page may call, beyond this origin. */
 		chatConnect?: string[];
+		/** Cloudflare Turnstile's script and frame are allowed on the chat page. */
+		chatTurnstile?: boolean;
 	} = {},
 ): MiddlewareHandler<HonoEnv> {
+	const turnstile = options.chatTurnstile
+		? " https://challenges.cloudflare.com"
+		: "";
 	const chatConnect = ["'self'", ...(options.chatConnect ?? [])].join(" ");
 	return async (c, next) => {
 		await next();
@@ -55,7 +60,7 @@ export function securityHeadersMiddleware(
 			// Chat page: its own files only. No inline code, nothing from elsewhere.
 			c.header(
 				"content-security-policy",
-				`default-src 'none'; script-src 'self'; style-src 'self'; connect-src ${chatConnect}; img-src 'self' data:; font-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'`,
+				`default-src 'none'; script-src 'self'${turnstile}; style-src 'self'; connect-src ${chatConnect}; img-src 'self' data:; font-src 'self';${turnstile ? ` frame-src${turnstile};` : ""} form-action 'none'; frame-ancestors 'none'; base-uri 'none'`,
 			);
 		} else if (c.req.path.startsWith("/console")) {
 			// Client console uses server-rendered inline scripts plus same-origin,

@@ -378,6 +378,12 @@ export const FREE_CHAT_RELAY = freeChatRelayFromEnv(process.env);
 export const FREE_CHAT_UPSTREAM = FREE_CHAT_RELAY
 	? undefined
 	: freeChatUpstreamFromEnv(process.env);
+/**
+ * Cloudflare Turnstile site key (public). With TURNSTILE_SECRET_KEY, the chat
+ * page shows the check and email sign-in requires it.
+ */
+export const TURNSTILE_SITE_KEY =
+	process.env.TURNSTILE_SITE_KEY?.trim() || undefined;
 /** The name shown on the chat page. */
 export const CHAT_APP_NAME =
 	process.env.CHAT_APP_NAME?.trim() || "Private Chat";

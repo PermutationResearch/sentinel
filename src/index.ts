@@ -84,6 +84,7 @@ import {
 } from "./bandit-store.js";
 import { checkBehavioralAnomaly } from "./behavioral-anomaly.js";
 import {
+	createBillingPortalSession,
 	createCreditTopupCheckout,
 	createSubscriptionCheckout,
 	handleWebhook,
@@ -142,6 +143,7 @@ import {
 	PRIVATE_MODE,
 	PRIVY_ENABLED,
 	REPUTATION_BACKEND,
+	TURNSTILE_SITE_KEY,
 	USE_EVM_BACKEND,
 	VEILSTREAM_ENABLED,
 	VEILSTREAM_REDIS_PREFIX,
@@ -327,7 +329,9 @@ import {
 } from "./pg-storage.js";
 import {
 	CRYPTO_DISCOUNT,
+	chatPromptsPerDay,
 	getRepTier,
+	isChatPlan,
 	PAYG,
 	PLANS,
 	type PlanId,
@@ -380,9 +384,11 @@ import { computeRateSignal } from "./rate-signal.js";
 import {
 	promptFingerprint,
 	redisCacheBackendName,
+	redisDel,
 	redisGet,
 	redisIncrByFloat,
 	redisSet,
+	redisSetNx,
 	redisZadd,
 	redisZrangebyscore,
 } from "./redis-cache.js";
@@ -414,6 +420,8 @@ import {
 	writeFeedbackOffchain,
 } from "./reputation-store.js";
 import { adminRouter } from "./routes/admin.js";
+import { createChatBillingRouter } from "./routes/chat-billing.js";
+import { createChatLoginRouter } from "./routes/chat-login.js";
 import { createChatRelayRouter } from "./routes/chat-relay.js";
 import { createPhalaRelayRouter } from "./routes/chat-relay-phala.js";
 import { createFreeChatRouter } from "./routes/free-chat.js";
@@ -465,6 +473,7 @@ import {
 	getUserByIdAuthoritative,
 	getUserByKeyAuthoritative,
 	linkPrivyIdentityAuthoritative,
+	updateUserAuthoritative,
 	verifyEmailAuthoritative,
 } from "./user-authority.js";
 import {
@@ -2172,6 +2181,7 @@ app.use(
 		// The enclave verifier only takes evidence over HTTPS, so a development
 		// machine without HTTPS fetches it from the provider instead of the relay.
 		chatConnect: chatConnectSources(),
+		chatTurnstile: Boolean(TURNSTILE_SITE_KEY),
 	}),
 );
 app.use("/console/assets/*", serveStatic({ root: "./public" }));
@@ -2482,23 +2492,26 @@ app.get("/pricing", (c) =>
 		note: USE_EVM_BACKEND
 			? "Assumes L2 deployment (Base/Arbitrum). Mainnet write costs are significantly higher."
 			: "Running in off-chain reputation mode — no wallet or blockchain integration required.",
-		subscription: Object.entries(PLANS).map(([id, p]) => ({
-			id,
-			name: p.name,
-			description: p.description,
-			price:
-				p.monthlyPrice === null
-					? "Contact sales"
-					: p.monthlyPrice === 0
-						? "Free"
-						: `$${p.monthlyPrice}/month`,
-			reads: p.reads === Infinity ? "Unlimited" : p.reads.toLocaleString(),
-			writes: p.writes === Infinity ? "Unlimited" : p.writes.toLocaleString(),
-			cryptoDiscount:
-				PRIVY_ENABLED && p.cryptoDiscount
-					? `${CRYPTO_DISCOUNT * 100}% off via Privy`
-					: null,
-		})),
+		// Chat plans are sold on the chat page, not with the API.
+		subscription: Object.entries(PLANS)
+			.filter(([id]) => !isChatPlan(id))
+			.map(([id, p]) => ({
+				id,
+				name: p.name,
+				description: p.description,
+				price:
+					p.monthlyPrice === null
+						? "Contact sales"
+						: p.monthlyPrice === 0
+							? "Free"
+							: `$${p.monthlyPrice}/month`,
+				reads: p.reads === Infinity ? "Unlimited" : p.reads.toLocaleString(),
+				writes: p.writes === Infinity ? "Unlimited" : p.writes.toLocaleString(),
+				cryptoDiscount:
+					PRIVY_ENABLED && p.cryptoDiscount
+						? `${CRYPTO_DISCOUNT * 100}% off via Privy`
+						: null,
+			})),
 		payAsYouGo: {
 			description:
 				"Top up credits, pay only for what you use. Credits never expire.",
@@ -11669,6 +11682,7 @@ app.get("/chat", (c) =>
 			prompts: FREE_CHAT_PROMPTS,
 			windowMs: FREE_CHAT_WINDOW_MS,
 			encrypted: FREE_CHAT_RELAY ? { model: FREE_CHAT_RELAY.model } : undefined,
+			turnstileSiteKey: TURNSTILE_SITE_KEY,
 		}),
 		200,
 		chatPageHeaders,
@@ -11708,6 +11722,69 @@ app.get("/chat/session", async (c) => {
 	);
 });
 
+/** Signs the browser in: an HTTP-only cookie its script cannot read. */
+async function startChatSession(
+	c: Context<HonoEnv>,
+	user: User,
+): Promise<void> {
+	const issued = await issueAuthSession({
+		userId: user.id,
+		authMethod: user.authMethod === "privy" ? "privy" : "api_key",
+		ip: extractClientIp(c, TRUST_PROXY),
+		userAgent: c.req.header("user-agent"),
+	});
+	setCookie(c, DASHBOARD_COOKIE, issued.token, {
+		httpOnly: true,
+		secure: !DEV_MODE,
+		sameSite: "Strict",
+		path: "/",
+		maxAge: Math.floor(DASHBOARD_SESSION_TTL_MS / 1_000),
+	});
+}
+
+async function sendChatLoginEmail(to: string, link: string): Promise<void> {
+	const response = await fetch("https://api.resend.com/emails", {
+		method: "POST",
+		headers: {
+			Authorization: `Bearer ${RESEND_API_KEY}`,
+			"Content-Type": "application/json",
+		},
+		body: JSON.stringify({
+			from: REPORTS_FROM,
+			to: [to],
+			subject: `Your ${CHAT_APP_NAME} sign-in link`,
+			text: `Open this link to sign in. It works once and expires in 15 minutes.\n\n${link}\n\nIf you did not ask for it, ignore this email.`,
+		}),
+		signal: AbortSignal.timeout(15_000),
+	});
+	if (!response.ok)
+		throw new Error(`Email provider returned ${response.status}`);
+}
+
+// Email sign-in: a one-time link, and an account on first use.
+app.route(
+	"/chat",
+	createChatLoginRouter({
+		devMode: DEV_MODE,
+		baseUrl: BASE_URL,
+		store: {
+			get: redisGet,
+			set: redisSet,
+			setNx: redisSetNx,
+			del: redisDel,
+		},
+		findUserByEmail: getUserByEmailAuthoritative,
+		findUserById: getUserByIdAuthoritative,
+		createUser: createEmailUserAuthoritative,
+		verifyEmail: verifyEmailAuthoritative,
+		sendLink: RESEND_API_KEY ? sendChatLoginEmail : undefined,
+		verifyCaptcha: verifyTurnstileIfConfigured,
+		allowSignup: async (c) =>
+			(await checkRegistrationLimit(extractClientIp(c, TRUST_PROXY))).allowed,
+		startSession: startChatSession,
+	}),
+);
+
 // The account key is exchanged for an HTTP-only cookie, so the page's script
 // never holds a credential after sign-in.
 app.post("/chat/session", async (c) => {
@@ -11722,19 +11799,7 @@ app.post("/chat/session", async (c) => {
 		return errorResponse(c, 401, "That key is not valid or not yet active");
 	}
 	await authLockoutClear(ip);
-	const issued = await issueAuthSession({
-		userId: user.id,
-		authMethod: user.authMethod === "privy" ? "privy" : "api_key",
-		ip,
-		userAgent: c.req.header("user-agent"),
-	});
-	setCookie(c, DASHBOARD_COOKIE, issued.token, {
-		httpOnly: true,
-		secure: !DEV_MODE,
-		sameSite: "Strict",
-		path: "/",
-		maxAge: Math.floor(DASHBOARD_SESSION_TTL_MS / 1_000),
-	});
+	await startChatSession(c, user);
 	return c.json({ signedIn: true, email: user.email ?? null });
 });
 
@@ -11763,7 +11828,33 @@ const chatAccount: MiddlewareHandler<HonoEnv> = async (c, next) => {
 const chatAllowance = createChatAllowance({
 	limit: FREE_CHAT_PROMPTS,
 	windowMs: FREE_CHAT_WINDOW_MS,
+	// Read on every prompt, so a plan change applies at once.
+	limitFor: async (userId) =>
+		chatPromptsPerDay(
+			(await getUserByIdAuthoritative(userId))?.plan,
+			FREE_CHAT_PROMPTS,
+		),
 });
+
+app.use("/chat/billing/*", chatAccount);
+app.route(
+	"/chat/billing",
+	createChatBillingRouter({
+		devMode: DEV_MODE,
+		baseUrl: BASE_URL,
+		freePrompts: FREE_CHAT_PROMPTS,
+		sellable: (plan) => !PLANS[plan].stripePriceId.endsWith("_dev"),
+		createCheckout: (user, plan, successUrl, cancelUrl) =>
+			createSubscriptionCheckout(user.apiKey, plan, successUrl, cancelUrl, {
+				tenantId: user.id,
+			}),
+		createPortal: createBillingPortalSession,
+		// The router calls this only in development mode.
+		applyPlan: async (user, plan) => {
+			await updateUserAuthoritative(user.apiKey, { plan });
+		},
+	}),
+);
 
 // Encrypted chat: the browser encrypts to a verified enclave and this server
 // relays bytes it cannot read. The evidence route is public, like the evidence.

@@ -178,6 +178,18 @@ export async function createSubscriptionCheckout(
 	return { url: session.url, sessionId: session.id };
 }
 
+/** A Stripe page where a customer can change or cancel their subscription. */
+export async function createBillingPortalSession(
+	customerId: string,
+	returnUrl: string,
+): Promise<{ url: string }> {
+	const session = await getStripe().billingPortal.sessions.create({
+		customer: customerId,
+		return_url: returnUrl,
+	});
+	return { url: session.url };
+}
+
 export async function createCreditTopupCheckout(
 	apiKey: string,
 	usdAmount: number, // whole dollars, e.g. 10, 25, 50

@@ -32,9 +32,14 @@ export function chatAppHtml(options: {
 	windowMs: number;
 	/** Set when chats are encrypted in the browser for a verified enclave. */
 	encrypted?: { model: string };
+	/** Cloudflare Turnstile site key; the bot check shows only when set. */
+	turnstileSiteKey?: string;
 }): string {
 	const name = escapeHtml(options.name);
-	const { encrypted } = options;
+	const { encrypted, turnstileSiteKey } = options;
+	const turnstile = turnstileSiteKey
+		? `<div class="cf-turnstile" data-sitekey="${escapeHtml(turnstileSiteKey)}" data-theme="auto"></div>`
+		: "";
 	// Stated only for what this server does itself. The enclave's status is
 	// shown beside it, live, from the browser's own check.
 	const storage = encrypted
@@ -59,6 +64,10 @@ export function chatAppHtml(options: {
 		<nav class="chats" id="chats" aria-label="Chats"></nav>
 		<div class="side-foot">
 			<div class="meter" id="allowance" aria-live="polite"></div>
+			<div class="plan-line">
+				<span id="plan-name"></span>
+				<button class="link" id="open-plans" type="button">Plans</button>
+			</div>
 			<div class="account">
 				<span id="account"></span>
 				<button class="link" id="sign-out" type="button">Sign out</button>
@@ -83,27 +92,31 @@ export function chatAppHtml(options: {
 				<h1>Sign in to chat</h1>
 				<p class="muted">${escapeHtml(offer)}</p>
 				<div id="auth-forms">
-					<form id="signup-form" class="form">
+					<form id="email-form" class="form">
 						<label for="email">Email</label>
 						<div class="row">
 							<input id="email" type="email" autocomplete="email" required placeholder="you@example.com">
-							<button class="btn btn-primary" type="submit">Create account</button>
+							<button class="btn btn-primary" type="submit">Email me a link</button>
 						</div>
+						${turnstile}
+						<p class="fine">No password. New here? The link creates your account.</p>
 					</form>
-					<div class="or">or</div>
-					<form id="key-form" class="form">
-						<label for="key">Account key</label>
-						<div class="row">
-							<input id="key" type="password" autocomplete="current-password" required placeholder="Paste your key">
-							<button class="btn" type="submit">Sign in</button>
-						</div>
-					</form>
+					<details class="key-signin">
+						<summary>Use an account key instead</summary>
+						<form id="key-form" class="form">
+							<label for="key">Account key</label>
+							<div class="row">
+								<input id="key" type="password" autocomplete="current-password" required placeholder="Paste your key">
+								<button class="btn" type="submit">Sign in</button>
+							</div>
+						</form>
+					</details>
 				</div>
-				<div class="reveal" id="reveal" hidden>
-					<div class="label">Your account key</div>
-					<code id="reveal-key"></code>
-					<p class="muted">This key is the only way back into your account. Save it now. It is not shown again.</p>
-					<button class="btn btn-primary" id="reveal-continue" type="button">I saved it</button>
+				<div class="link-sent" id="link-sent" hidden>
+					<div class="label">Check your email</div>
+					<p class="muted" id="link-sent-text"></p>
+					<a class="btn btn-primary" id="dev-link" hidden>Open the sign-in link (development mode)</a>
+					<button class="link" id="link-again" type="button">Use another address</button>
 				</div>
 				<div class="error" id="auth-error" role="alert"></div>
 			</div>
@@ -118,9 +131,23 @@ export function chatAppHtml(options: {
 				<div class="notice" id="notice" role="status"></div>
 			</div>
 		</section>
+		<section class="plans" id="plans" hidden>
+			<div class="plans-inner">
+				<div class="plans-head">
+					<div>
+						<div class="label">Plans</div>
+						<h1>More prompts every day</h1>
+					</div>
+					<button class="btn" id="close-plans" type="button">Back to chat</button>
+				</div>
+				<div class="plan-grid" id="plan-grid"></div>
+				<p class="fine" id="plans-note"></p>
+				<div class="error" id="plans-error" role="alert"></div>
+			</div>
+		</section>
 	</main>
 </div>
-${encrypted ? '<script src="/chat/secure.js" defer></script>\n' : ""}<script src="/chat/app.js" defer></script>
+${turnstileSiteKey ? '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>\n' : ""}${encrypted ? '<script src="/chat/secure.js" defer></script>\n' : ""}<script src="/chat/app.js" defer></script>
 </body>
 </html>
 `;
@@ -230,6 +257,17 @@ button, input, textarea { font: inherit; color: inherit; }
 .side-foot { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
 .meter { font: 12px/1.4 var(--mono); }
 .meter[data-empty="true"] { color: var(--warn); }
+.plan-line { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; }
+.plans { flex: 1; overflow-y: auto; padding: 32px 24px; }
+.plans-inner { width: min(760px, 100%); margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+.plans-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+.plans-head h1 { margin: 6px 0 0; font-size: 24px; line-height: 1.2; letter-spacing: -0.02em; font-weight: 600; }
+.plan-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+.plan-card { display: flex; flex-direction: column; gap: 10px; padding: 16px; border: 1px solid var(--line-strong); border-radius: 6px; }
+.plan-card[data-current="true"] { border-color: var(--fg); }
+.plan-card .plan-title { font-weight: 600; }
+.plan-card .plan-price { font: 500 20px/1.2 var(--mono); }
+.plan-card .plan-detail { color: var(--muted); font-size: 13px; flex: 1; }
 .account { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 12px; }
 .account span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fine { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
@@ -279,9 +317,10 @@ input, textarea {
 input { height: 34px; padding: 0 10px; }
 input:focus, textarea:focus { outline: none; border-color: var(--fg); }
 .or { font: 11px/1 var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
-.reveal { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--line-strong); border-radius: 6px; }
-.reveal code { font: 13px/1.5 var(--mono); word-break: break-all; }
-.reveal .btn { align-self: flex-start; }
+.link-sent { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--line-strong); border-radius: 6px; }
+.link-sent .btn { align-self: flex-start; display: inline-flex; align-items: center; text-decoration: none; }
+.key-signin summary { color: var(--muted); font-size: 12px; cursor: pointer; }
+.key-signin .form { margin-top: 10px; }
 .error { min-height: 20px; color: var(--warn); font-size: 13px; }
 
 .chat { flex: 1; min-width: 0; display: flex; flex-direction: column; }

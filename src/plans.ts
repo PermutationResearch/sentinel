@@ -69,6 +69,26 @@ export const PLANS = {
 			networkDashboard: true,
 		},
 	},
+	// Chat plans. They carry the free API quotas; what they sell is chat
+	// prompts per day (CHAT_PROMPTS_PER_DAY below).
+	chat_plus: {
+		name: "Chat Plus",
+		monthlyPrice: 10,
+		reads: 200,
+		writes: 5,
+		stripePriceId: process.env.STRIPE_PRICE_CHAT_PLUS ?? "price_chat_plus_dev",
+		cryptoDiscount: false,
+		description: "More private chat every day",
+	},
+	chat_pro: {
+		name: "Chat Pro",
+		monthlyPrice: 20,
+		reads: 200,
+		writes: 5,
+		stripePriceId: process.env.STRIPE_PRICE_CHAT_PRO ?? "price_chat_pro_dev",
+		cryptoDiscount: false,
+		description: "The most private chat every day",
+	},
 	enterprise: {
 		name: "Enterprise",
 		monthlyPrice: null,
@@ -89,6 +109,31 @@ export const PLANS = {
 } as const;
 
 export type PlanId = keyof typeof PLANS;
+
+/** The plans a chat user can buy, cheapest first. */
+export const CHAT_PLAN_IDS = [
+	"chat_plus",
+	"chat_pro",
+] as const satisfies readonly PlanId[];
+export type ChatPlanId = (typeof CHAT_PLAN_IDS)[number];
+
+/** Daily chat prompts per paid chat plan. Every other plan gets the free allowance. */
+export const CHAT_PROMPTS_PER_DAY: Record<ChatPlanId, number> = {
+	chat_plus: 50,
+	chat_pro: 100,
+};
+
+export function isChatPlan(plan: string): plan is ChatPlanId {
+	return (CHAT_PLAN_IDS as readonly string[]).includes(plan);
+}
+
+/** Daily chat prompts for an account on `plan`. */
+export function chatPromptsPerDay(
+	plan: string | undefined,
+	freePrompts: number,
+): number {
+	return plan && isChatPlan(plan) ? CHAT_PROMPTS_PER_DAY[plan] : freePrompts;
+}
 
 /**
  * Pay-as-you-go unit rates (USD).

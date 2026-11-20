@@ -26,11 +26,14 @@ export type ChatGrant = ChatAllowance & {
 export type ChatAllowanceStore = ReturnType<typeof createChatAllowance>;
 
 export function createChatAllowance(config: {
+	/** Prompts per window when `limitFor` is absent or gives nothing usable. */
 	limit: number;
 	windowMs: number;
+	/** The limit for one account, such as from its plan. Read on every call. */
+	limitFor?: (userId: string) => Promise<number>;
 }) {
-	const { limit, windowMs } = config;
-	if (!Number.isSafeInteger(limit) || limit <= 0)
+	const { limit: defaultLimit, windowMs } = config;
+	if (!Number.isSafeInteger(defaultLimit) || defaultLimit <= 0)
 		throw new Error("Chat allowance limit must be a positive whole number");
 	if (!Number.isSafeInteger(windowMs) || windowMs <= 0)
 		throw new Error("Chat allowance window must be a positive whole number");
@@ -41,7 +44,18 @@ export function createChatAllowance(config: {
 	const countKey = (userId: string, start: number) =>
 		`sentinel:freechat:count:${userId}:${start}`;
 
-	function allowance(used: number, start: number | null): ChatAllowance {
+	async function limitOf(userId: string): Promise<number> {
+		const limit = config.limitFor
+			? await config.limitFor(userId)
+			: defaultLimit;
+		return Number.isSafeInteger(limit) && limit > 0 ? limit : defaultLimit;
+	}
+
+	function allowance(
+		used: number,
+		start: number | null,
+		limit: number,
+	): ChatAllowance {
 		const counted = Math.min(Math.max(used, 0), limit);
 		return {
 			limit,
@@ -65,11 +79,12 @@ export function createChatAllowance(config: {
 	}
 
 	return {
-		limit,
+		limit: defaultLimit,
 		windowMs,
 
 		/** Count one prompt. `allowed` is false once the window's limit is spent. */
 		async consume(userId: string): Promise<ChatGrant> {
+			const limit = await limitOf(userId);
 			const windowStart = await openWindow(userId);
 			const key = countKey(userId, windowStart);
 			const used = await redisIncrByFloat(key, 1, windowMs);
@@ -77,12 +92,16 @@ export function createChatAllowance(config: {
 				// Keep the counter at the limit so refused calls don't pile up on it.
 				await redisIncrByFloat(key, -1, windowMs);
 				return {
-					...allowance(limit, windowStart),
+					...allowance(limit, windowStart, limit),
 					allowed: false,
 					windowStart,
 				};
 			}
-			return { ...allowance(used, windowStart), allowed: true, windowStart };
+			return {
+				...allowance(used, windowStart, limit),
+				allowed: true,
+				windowStart,
+			};
 		},
 
 		/** Give back a prompt that `consume` counted but that was never answered. */
@@ -97,10 +116,11 @@ export function createChatAllowance(config: {
 
 		/** The current allowance, without counting anything. */
 		async peek(userId: string): Promise<ChatAllowance> {
+			const limit = await limitOf(userId);
 			const start = await redisGet<number>(startKey(userId));
-			if (typeof start !== "number") return allowance(0, null);
+			if (typeof start !== "number") return allowance(0, null, limit);
 			const used = await redisGet<number>(countKey(userId, start));
-			return allowance(typeof used === "number" ? used : 0, start);
+			return allowance(typeof used === "number" ? used : 0, start, limit);
 		},
 	};
 }
