@@ -1,0 +1,242 @@
+# VeilStream Local PII Evaluation Report
+
+Release: `@sentinel/veilstream-browser@0.1.0-developer-preview`
+Model artifact: `veilstream-ner-int8@0.3.0`
+Report date: 2026-06-30
+
+## Summary
+
+The developer-preview release passes the generated-corpus ONNX gates, model size
+gate, structured PII browser recall gate, local latency gates, and the local
+dry-run review mechanics. It does **not** pass final market-readiness because
+the advanced local ONNX model fails the external PIIBench held-out slice.
+
+Current stage: **pilot-ready, not market-ready**.
+
+## Evaluated Artifacts
+
+| Artifact | Path |
+|---|---|
+| ONNX int8 model | `models/veilstream-browser/onnx-diverse-20260630/model.int8.onnx` |
+| Public ONNX model | `models/veilstream-browser/public/veilstream-ner-int8.0c9b4c547e43.onnx` |
+| Public manifest | `models/veilstream-browser/public/veilstream-ner-int8.0.3.0.manifest.json` |
+| Asset SHA256 manifest | `models/veilstream-browser/public/SHA256SUMS.json` |
+| Generated-corpus ONNX eval | `data/veilstream/generated/onnx-eval-report-diverse-20260630.json` |
+| External PIIBench normalized report | `data/veilstream/external/piibench-normalized-report.json` |
+| External PIIBench ONNX eval | `data/veilstream/external/piibench-onnx-eval-report.json` |
+| Browser privacy report | `data/veilstream/generated/browser-privacy-eval-report.json` |
+| Browser performance report | `data/veilstream/generated/browser-performance-report.json` |
+| Review report | `data/veilstream/generated/false-positive-review-report.json` |
+| Market-readiness report | `data/veilstream/generated/market-readiness-report.json` |
+
+## Generated-Corpus ONNX Evaluation
+
+Source: `data/veilstream/generated/onnx-eval-report-diverse-20260630.json`
+
+| Metric | Value |
+|---|---:|
+| Exact-span precision | 1.000 |
+| Exact-span recall | 1.000 |
+| Exact-span F1 | 1.000 |
+| Expected entities | 13,500 |
+| Predicted entities | 13,500 |
+| Exact matched entities | 13,500 |
+| False-positive entities | 0 |
+| Median model latency | 1.115 ms |
+| p95 model latency | 1.635 ms |
+| Cold-load time | 48.200 ms |
+| Model bytes | 11,298,751 |
+
+Per-label generated-corpus results:
+
+| Label | Expected | Precision | Recall | F1 |
+|---|---:|---:|---:|---:|
+| `PERSON` | 6,760 | 1.000 | 1.000 | 1.000 |
+| `LOCATION` | 3,000 | 1.000 | 1.000 | 1.000 |
+| `ORG` | 3,740 | 1.000 | 1.000 | 1.000 |
+
+Interpretation: this validates the generated data pipeline and quantized model
+against the current generated held-out set. It is not proof of performance on
+production citizen, healthcare, finance, education, or government workloads.
+
+## External PIIBench Held-Out Slice
+
+Source: `Pritesh-2711/pii-bench` Hugging Face `test` split, first 1,000 rows
+retrieved through the public datasets server on 2026-06-30.
+
+Normalized benchmark:
+
+| Metric | Value |
+|---|---:|
+| Rows | 1,000 |
+| Rows with semantic entities | 426 |
+| Semantic entities | 889 |
+| `PERSON` entities | 392 |
+| `LOCATION` entities | 378 |
+| `ORG` entities | 119 |
+
+ONNX exact-span result:
+
+| Metric | Value | Required |
+|---|---:|---:|
+| Exact-span precision | 0.0806 | n/a |
+| Exact-span recall | 0.1451 | 0.9000 |
+| Exact-span F1 | 0.1036 | 0.8500 |
+| `PERSON` recall | 0.1633 | 0.9000 |
+| `LOCATION` recall | 0.1561 | 0.8500 |
+| `ORG` recall | 0.0504 | 0.8500 |
+| p95 model latency | 5.887 ms | n/a |
+| Cold-load time | 82.168 ms | n/a |
+
+Interpretation: the compact ONNX model does not generalize to this real
+PIIBench held-out slice. The model must be retrained or replaced before any
+market-ready privacy claim.
+
+## Larger PIIBench Mixed Retraining Attempt
+
+Candidate artifact: `models/veilstream-browser/onnx-piibench-mixed-10000/model.int8.onnx`
+
+Training data:
+
+- `data/veilstream/external/piibench-compact-train-10000.jsonl`
+- `data/veilstream/generated/ner-train.generated.jsonl`
+
+Validation calibration:
+
+- `data/veilstream/external/piibench-clean-validation-2000-normalized.jsonl`
+- Selected thresholds: `PERSON=0.90`, `LOCATION=0.00`, `ORG=0.40`
+- Validation gate passed: `false`
+
+Held-out external test:
+
+| Metric | Value | Required |
+|---|---:|---:|
+| Rows | 2,000 | n/a |
+| Semantic entities | 1,741 | n/a |
+| Exact-span precision | 0.2196 | n/a |
+| Exact-span recall | 0.5055 | 0.9000 |
+| Exact-span F1 | 0.3062 | 0.8500 |
+| `PERSON` recall | 0.5274 | 0.9000 |
+| `LOCATION` recall | 0.4829 | 0.8500 |
+| `ORG` recall | 0.5057 | 0.8500 |
+| False-positive entities | 3,127 | n/a |
+| p95 model latency | 5.578 ms | n/a |
+| Cold-load time | 80.621 ms | n/a |
+| Model bytes | 11,298,751 | < 16 MiB |
+
+Interpretation: the larger PIIBench mixed run materially improves recall over
+the public developer-preview model, but exact-span quality remains far below the
+release gate and false positives remain too high. This candidate was rejected
+and was not packaged.
+
+## Browser Privacy Evaluation
+
+Source: `data/veilstream/generated/browser-privacy-eval-report.json`
+
+This covers the default local browser privacy lane. Structured PII is measured
+separately from semantic entities.
+
+| Metric | Value |
+|---|---:|
+| Cases | 600 |
+| Expected redactions | 2,100 |
+| Redacted | 1,679 |
+| Overall recall | 0.7995 |
+| Structured expected redactions | 750 |
+| Structured redacted | 750 |
+| Structured recall | 1.000 |
+| Semantic expected redactions | 1,350 |
+| Semantic redacted | 929 |
+| Semantic recall | 0.6881 |
+| False-positive case rate | 0.000 |
+
+Interpretation: structured PII is strong in the local browser lane. Semantic
+recall in the regex/local-heuristic lane is not enough for strong privacy
+claims. The advanced ONNX/WASM model is the intended path for semantic
+`PERSON`, `LOCATION`, and `ORG` detection, but the current model fails the
+external benchmark.
+
+## Browser Performance Evaluation
+
+Source: `data/veilstream/generated/browser-performance-report.json`
+
+| Metric | Value |
+|---|---:|
+| Preset | `local-heuristic` |
+| Cases | 600 |
+| Iterations | 1 |
+| Cold-load time | 0.109 ms |
+| Median latency | 0.032 ms |
+| p95 latency | 0.071 ms |
+| p99 latency | 0.145 ms |
+| Max latency | 0.547 ms |
+| Estimated low-end p95 | 0.284 ms |
+| Estimated low-end multiplier | 4x |
+
+Interpretation: the default local-heuristic lane is fast. Browser ONNX/WASM
+performance still needs direct browser-device measurement before market-ready
+claims.
+
+## False-Positive Review
+
+Source: `data/veilstream/generated/false-positive-review-report.json`
+
+| Metric | Value |
+|---|---:|
+| Review items | 1,949 |
+| Reviewed | 1,949 |
+| Review coverage | 1.000 |
+| False-positive rate | 0.000 |
+
+Interpretation: this is a local dry-run review generated from privacy-safe trust
+receipt metadata. It proves the review workflow mechanics, not customer pilot
+false-positive performance. Replace it with design-partner reviewer verdicts
+before making production claims.
+
+## Market Readiness
+
+Passed gates:
+
+- Generated-corpus ONNX exact-span F1 >= 0.90.
+- Generated-corpus ONNX exact-span recall >= 0.95.
+- Generated-corpus `PERSON`, `LOCATION`, and `ORG` recall gates.
+- Quantized model size under 16 MiB.
+- Browser p95, low-end p95, and cold-load gates for the current browser lane.
+- Browser structured PII recall >= 0.99.
+- Browser false-positive case rate <= 0.01.
+- External PIIBench normalization coverage exists.
+- Local dry-run false-positive review mechanics pass.
+
+Failed gates:
+
+- External PIIBench exact-span F1 is 0.1036; required 0.85.
+- External PIIBench exact-span recall is 0.1451; required 0.90.
+- External PIIBench per-label recall fails for `PERSON`, `LOCATION`, and `ORG`.
+- Larger class-balanced PIIBench mixed retraining still fails: exact-span F1 is
+  0.3062 and exact-span recall is 0.5055 on the 2,000-row held-out test split.
+
+## Release Guidance
+
+Release as **developer preview** only.
+
+Safe public claim:
+
+> VeilStream runs local PII detection in the browser so teams can redact or
+> pseudonymize sensitive text before sending it to Sentinel or an upstream AI API.
+
+Avoid these claims:
+
+- "Guaranteed PII removal."
+- "Fully protects citizen privacy."
+- "Production-certified for regulated workloads."
+- "External benchmark validated."
+- "Market-ready PII model."
+
+## Next Evaluation Work
+
+1. Retrain or replace the compact ONNX model using PIIBench-style external data.
+2. Re-run exact-span external eval on held-out PIIBench rows not used in training.
+3. Add multilingual and government-service benchmark slices.
+4. Measure ONNX/WASM p95 and cold-load in real browsers, including low-end devices.
+5. Replace dry-run review data with design-partner pilot reviewer verdicts.
+6. Publish false-positive and false-negative examples without raw PII.

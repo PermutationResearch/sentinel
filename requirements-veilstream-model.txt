@@ -1,0 +1,22 @@
+# Optional training/export toolchain for the VeilStream browser-local NER model.
+# Install only in the model-build environment, not the API runtime image.
+#
+#   python3 -m pip install -r requirements-veilstream-model.txt
+
+accelerate>=0.29.0
+datasets>=2.19.0
+huggingface_hub>=0.22.0
+numpy>=1.24.0,<2.0
+onnx>=1.16.0,<1.17.0
+onnxruntime>=1.18.1,<1.19.0
+sentencepiece>=0.2.0,<0.3.0
+seqeval>=1.2.2
+tokenizers>=0.19.0
+torch>=2.2.0
+transformers>=4.40.0
+
+# Optional offline teacher-ensemble backends. These are for model-building
+# environments only; do not install them in the API runtime image.
+gliner>=0.2.16
+presidio-analyzer>=2.2.354
+spacy>=3.7.0,<3.8.0

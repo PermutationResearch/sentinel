@@ -1,0 +1,163 @@
+{
+	"schemaVersion": 1,
+	"candidateId": "piibench-clean-semantic-v3b",
+	"status": "preserve",
+	"decisionDate": "2026-07-16",
+	"bestCheckpoint": "models/veilstream-browser/candidates/piibench-clean-semantic-v3b/student/checkpoint-8820",
+	"canonicalModel": "models/veilstream-browser/candidates/piibench-clean-semantic-v3b/student/model.safetensors",
+	"canonicalModelMatchesBestCheckpoint": true,
+	"metrics": {
+		"externalExactSpanPrecision": 0.5400870105655686,
+		"externalExactSpanRecall": 0.5635538261997406,
+		"externalExactSpanF1": 0.5515709298635353,
+		"modelBytes": 11298751,
+		"p95LatencyMs": 5.332291000000211
+	},
+	"releaseGates": {
+		"externalExactSpanF1": 0.85,
+		"externalExactSpanRecall": 0.9,
+		"result": "failed",
+		"use": "developer-preview-and-next-training-baseline"
+	},
+	"protectedPrefixes": [
+		"models/veilstream-browser/candidates/piibench-clean-semantic-v3b/student/checkpoint-8820",
+		"models/veilstream-browser/candidates/piibench-clean-semantic-v3b/onnx",
+		"models/veilstream-browser/candidates/piibench-clean-semantic-v3b/reports",
+		"data/veilstream/distillation/piibench-clean-semantic-v3",
+		"data/veilstream/distillation/error-mining/piibench-clean-semantic-v3",
+		"data/veilstream/external/piibench-clean-semantic-validation-2000-normalized.jsonl",
+		"data/veilstream/external/piibench-clean-semantic-test-2000-normalized.jsonl"
+	],
+	"protectedPaths": [
+		"models/veilstream-browser/candidates/piibench-clean-semantic-v3b/student/model.safetensors",
+		"models/veilstream-browser/candidates/piibench-clean-semantic-v3b/student/config.json",
+		"models/veilstream-browser/candidates/piibench-clean-semantic-v3b/student/labels.json",
+		"models/veilstream-browser/candidates/piibench-clean-semantic-v3b/student/special_tokens_map.json",
+		"models/veilstream-browser/candidates/piibench-clean-semantic-v3b/student/tokenizer.json",
+		"models/veilstream-browser/candidates/piibench-clean-semantic-v3b/student/tokenizer_config.json",
+		"models/veilstream-browser/candidates/piibench-clean-semantic-v3b/student/training_args.bin",
+		"models/veilstream-browser/candidates/piibench-clean-semantic-v3b/student/vocab.txt"
+	],
+	"artifacts": [
+		{
+			"role": "canonical-pytorch-model",
+			"path": "models/veilstream-browser/candidates/piibench-clean-semantic-v3b/student/model.safetensors",
+			"bytes": 44434388,
+			"sha256": "d50e5e0c20a1b285b1ae9acb2d2c022592868cac7586bfa1010458d4dbc08bbe"
+		},
+		{
+			"role": "best-training-checkpoint",
+			"path": "models/veilstream-browser/candidates/piibench-clean-semantic-v3b/student/checkpoint-8820/model.safetensors",
+			"bytes": 44434388,
+			"sha256": "d50e5e0c20a1b285b1ae9acb2d2c022592868cac7586bfa1010458d4dbc08bbe"
+		},
+		{
+			"role": "best-checkpoint-trainer-state",
+			"path": "models/veilstream-browser/candidates/piibench-clean-semantic-v3b/student/checkpoint-8820/trainer_state.json",
+			"bytes": 9496,
+			"sha256": "44e2c0cea24ff9d553a40481855913ce969ae49373a7a3e618cd02fd93c13aa8"
+		},
+		{
+			"role": "browser-int8-onnx",
+			"path": "models/veilstream-browser/candidates/piibench-clean-semantic-v3b/onnx/model.int8.onnx",
+			"bytes": 11298751,
+			"sha256": "71674d48de1a68c0e275a546eb334dd049775e59467f5589b4a7329ab7721f82"
+		},
+		{
+			"role": "reference-fp32-onnx",
+			"path": "models/veilstream-browser/candidates/piibench-clean-semantic-v3b/onnx/model.fp32.onnx",
+			"bytes": 44509863,
+			"sha256": "518205c4269fd78b0cd01c107db92aa664ec814e71c2087fa9bbf4200e468292"
+		},
+		{
+			"role": "onnx-tokenizer",
+			"path": "models/veilstream-browser/candidates/piibench-clean-semantic-v3b/onnx/tokenizer.json",
+			"bytes": 711494,
+			"sha256": "96662bee05015f08354ccd05bf768f14c2431ae50d8b5761a6273411ad17cfea"
+		},
+		{
+			"role": "onnx-label-map",
+			"path": "models/veilstream-browser/candidates/piibench-clean-semantic-v3b/onnx/labels.json",
+			"bytes": 272,
+			"sha256": "7230d4d624ab7b3eeda8e22b12907568e784fbaf42c2dea0f9fb84ae09668fc6"
+		},
+		{
+			"role": "calibrated-thresholds",
+			"path": "models/veilstream-browser/candidates/piibench-clean-semantic-v3b/onnx/thresholds.validation.json",
+			"bytes": 53,
+			"sha256": "fc78f113b3c84d5760aa3364eaa072a4a10b295510ea1567c64a4e2a9caf0069"
+		},
+		{
+			"role": "candidate-lineage",
+			"path": "models/veilstream-browser/candidates/piibench-clean-semantic-v3b/reports/candidate-gate-manifest.json",
+			"bytes": 569,
+			"sha256": "27217eb781f09ac50e185c79c2d43869bc54236e915f70d7ab5648702ab1aced"
+		},
+		{
+			"role": "training-report",
+			"path": "models/veilstream-browser/candidates/piibench-clean-semantic-v3b/reports/training-report.json",
+			"bytes": 1624,
+			"sha256": "d14dc55bd73a26610549eedb75a1bac37a98e55aaf9c9b8e7c652a385538bb37"
+		},
+		{
+			"role": "threshold-calibration-report",
+			"path": "models/veilstream-browser/candidates/piibench-clean-semantic-v3b/reports/threshold-calibration-report.json",
+			"bytes": 1585,
+			"sha256": "c0abbd348bd3bd2861848fddd68877d7deca0a15df3ee345536218a5a2df2ad1"
+		},
+		{
+			"role": "external-evaluation-report",
+			"path": "models/veilstream-browser/candidates/piibench-clean-semantic-v3b/reports/external-exact-span-eval.json",
+			"bytes": 1427,
+			"sha256": "916bc1707fa3548d7af5a5fa93e49fe0a27d8486ae14a8f26fa7137c9c746bb6"
+		},
+		{
+			"role": "external-error-analysis",
+			"path": "models/veilstream-browser/candidates/piibench-clean-semantic-v3b/reports/external-error-analysis.json",
+			"bytes": 58620,
+			"sha256": "f0855c80f961673803aa7d87aec6e9f0618b9d6e07563301c6ad246791fc5e35"
+		},
+		{
+			"role": "external-review-queue",
+			"path": "models/veilstream-browser/candidates/piibench-clean-semantic-v3b/reports/external-review-queue.jsonl",
+			"bytes": 692552,
+			"sha256": "cf942c6c67febb14876882764831d624030e75fffcf49be4997088283d86758f"
+		},
+		{
+			"role": "distilled-training-dataset",
+			"path": "data/veilstream/distillation/piibench-clean-semantic-v3/ner-train.distilled.jsonl",
+			"bytes": 24278109,
+			"sha256": "6ffe408b258b70b016f7ba2a76a283a643736f641837519416e3e4f645fb1eff"
+		},
+		{
+			"role": "distilled-validation-dataset",
+			"path": "data/veilstream/distillation/piibench-clean-semantic-v3/ner-validation.distilled.jsonl",
+			"bytes": 2065490,
+			"sha256": "167bd6daab8596d75676d9b7da210319e5af55a12670528cb327e28027b2ff7c"
+		},
+		{
+			"role": "external-calibration-dataset",
+			"path": "data/veilstream/external/piibench-clean-semantic-validation-2000-normalized.jsonl",
+			"bytes": 1286142,
+			"sha256": "e0e7eb420b9bf9d3ba97415842c30755c017e147effae3aa6ee8dfe9e85c9ff5"
+		},
+		{
+			"role": "external-held-out-test-dataset",
+			"path": "data/veilstream/external/piibench-clean-semantic-test-2000-normalized.jsonl",
+			"bytes": 1285219,
+			"sha256": "0651f2c8b674a29846d849e7b9e3258541af29a086ac22355c2fe7aa8a7f2753"
+		},
+		{
+			"role": "training-review-queue",
+			"path": "data/veilstream/distillation/error-mining/piibench-clean-semantic-v3/train-review-queue.jsonl",
+			"bytes": 2940159,
+			"sha256": "958f08551cd049237341753e48fc9916fd103a89d265ab9eedd69f17b7ce5433"
+		}
+	],
+	"cleanupPolicy": {
+		"deleteProtectedArtifacts": false,
+		"archiveBeforeDelete": true,
+		"verifyAfterRestore": true,
+		"supersededCandidatesRequireSeparateApproval": true
+	}
+}

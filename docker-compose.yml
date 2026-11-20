@@ -1,0 +1,12 @@
+services:
+  api:
+    build: .
+    container_name: reputation-api
+    env_file:
+      - .env
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+    volumes:
+      - ./data:/app/data
+      - ./models:/app/models:ro

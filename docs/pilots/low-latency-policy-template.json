@@ -1,0 +1,21 @@
+{
+  "mode": "observe",
+  "observeOnly": true,
+  "blockOnInjection": false,
+  "inspectTimeoutMs": 180,
+  "reputationBlockThreshold": -40,
+  "promptFields": ["prompt"],
+  "bypassPaths": [
+    "health",
+    "metrics",
+    "status",
+    "favicon.ico"
+  ],
+  "surchargeMultipliers": {
+    "trusted": 1.0,
+    "questionable": 1.1,
+    "risky": 1.25,
+    "flagged": 1.5,
+    "trapFlagged": 2.0
+  }
+}

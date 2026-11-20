@@ -1,0 +1,62 @@
+{
+  "format": "sentinel.veilstream.wasm-nlp.v1",
+  "name": "veilstream-ner-int8",
+  "version": "0.1.0",
+  "sizeBytes": 14700000,
+  "sha256": "replace-with-model-sha256",
+  "labels": [
+    "GIVEN_NAME",
+    "SURNAME",
+    "PHONE",
+    "TAX_ID",
+    "BANK_ACCOUNT",
+    "ROUTING_NUMBER",
+    "GOVERNMENT_ID",
+    "PASSPORT",
+    "DRIVERS_LICENSE",
+    "BUILDING_NUMBER",
+    "STREET_NAME",
+    "SECONDARY_ADDRESS",
+    "CITY",
+    "STATE",
+    "ZIP_CODE",
+    "USERNAME",
+    "MEDICAL_RECORD_NUMBER"
+  ],
+  "language": "multilingual-lite",
+  "labelNormalization": "piibench-style-canonical-v1",
+  "syntheticDiversity": "gliner2-style-synthetic-pii-v1",
+  "runtime": {
+    "adapterUrl": "/models/veilstream/ort-adapter.js",
+    "ortJsUrl": "/models/veilstream/ort.min.js",
+    "wasmUrl": "/models/veilstream/ort-wasm.wasm",
+    "modelUrl": "/models/veilstream/veilstream-ner-int8.onnx",
+    "tokenizerUrl": "/models/veilstream/tokenizer.json",
+    "vocabUrl": "/models/veilstream/vocab.txt",
+    "labelsUrl": "/models/veilstream/labels.json"
+  },
+  "thresholds": {
+    "GIVEN_NAME": 0.5,
+    "SURNAME": 0.5,
+    "PHONE": 0.5,
+    "TAX_ID": 0.5,
+    "BANK_ACCOUNT": 0.5,
+    "ROUTING_NUMBER": 0.5,
+    "GOVERNMENT_ID": 0.5,
+    "PASSPORT": 0.5,
+    "DRIVERS_LICENSE": 0.5,
+    "BUILDING_NUMBER": 0.5,
+    "STREET_NAME": 0.5,
+    "SECONDARY_ADDRESS": 0.5,
+    "CITY": 0.5,
+    "STATE": 0.5,
+    "ZIP_CODE": 0.5,
+    "USERNAME": 0.5,
+    "MEDICAL_RECORD_NUMBER": 0.5
+  },
+  "tokenizer": {
+    "lowercase": true,
+    "maxLength": 160
+  },
+  "description": "Browser-local quantized NER model for VeilStream PII detection. Fetches static model assets only; raw user text is processed locally."
+}

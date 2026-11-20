@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+
+# Build
+dist/
+
+# Secrets and local env (never commit)
+.env
+.env.local
+.env.*.local
+
+# Runtime data (mount or provision in deployment)
+data/*
+!data/.gitkeep
+
+# Logs and caches
+*.log
+npm-debug.log*
+.DS_Store
+.cache/
+
+# IDE
+.idea/
+.vscode/
+.cursor/
+
+# Test / coverage
+coverage/

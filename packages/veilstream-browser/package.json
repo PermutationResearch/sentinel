@@ -1,0 +1,44 @@
+{
+  "name": "@sentinel/veilstream-browser",
+  "version": "0.1.0-developer-preview",
+  "description": "Browser-local PII removal for Sentinel-protected AI requests.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./worker": {
+      "types": "./dist/worker.d.ts",
+      "import": "./dist/worker.js"
+    }
+  },
+  "files": [
+    "dist",
+    "model-artifacts",
+    "README.md",
+    "MODEL_CARD.md",
+    "EVAL_REPORT.md"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "tag": "developer-preview"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "keywords": [
+    "sentinel",
+    "privacy",
+    "pii",
+    "redaction",
+    "web-worker",
+    "onnx",
+    "wasm",
+    "privacy"
+  ],
+  "license": "UNLICENSED",
+  "devDependencies": {}
+}

@@ -1,0 +1,21 @@
+{
+  "name": "@sentinelapi/probe",
+  "version": "1.0.0",
+  "description": "Expose your AI API's blind spots in 60 seconds — fires 52 attack payloads and scores your exposure.",
+  "keywords": ["ai", "security", "prompt-injection", "jailbreak", "llm", "sentinel"],
+  "homepage": "https://sentinelapi.dev",
+  "license": "MIT",
+  "bin": {
+    "sentinel-probe": "./bin/sentinel-probe.js"
+  },
+  "files": [
+    "bin/",
+    "sentinel-probe.ts"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "tsx": "^4.19.3"
+  }
+}

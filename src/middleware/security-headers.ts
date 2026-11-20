@@ -1,0 +1,63 @@
+import type { MiddlewareHandler } from "hono";
+import type { HonoEnv } from "../types.js";
+
+export function securityHeadersMiddleware(
+	devMode: boolean,
+): MiddlewareHandler<HonoEnv> {
+	return async (c, next) => {
+		await next();
+		c.header("x-content-type-options", "nosniff");
+		c.header("x-frame-options", "DENY");
+		c.header("referrer-policy", "no-referrer");
+		c.header("permissions-policy", "camera=(), microphone=(), geolocation=()");
+		c.header("cross-origin-opener-policy", "same-origin");
+		c.header("cross-origin-resource-policy", "same-site");
+		if (!devMode)
+			c.header(
+				"strict-transport-security",
+				"max-age=31536000; includeSubDomains",
+			);
+
+		if (
+			c.req.path === "/admin/dashboard" ||
+			c.req.path === "/dashboard" ||
+			c.req.path.startsWith("/dashboard/")
+		) {
+			c.header(
+				"content-security-policy",
+				"default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+			);
+		} else if (
+			c.req.path.startsWith("/probe/report/") ||
+			c.req.path.startsWith("/admin/probe/report/") ||
+			c.req.path.startsWith("/trust/")
+		) {
+			// Self-contained HTML reports — allow inline styles and SVG data URIs, no scripts
+			c.header(
+				"content-security-policy",
+				"default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+			);
+		} else if (
+			c.req.path.startsWith("/network/overview") ||
+			c.req.path.startsWith("/audit")
+		) {
+			// Dashboard / audit scorecard — inline styles + Google Fonts + form submission
+			c.header(
+				"content-security-policy",
+				"default-src 'none'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+			);
+		} else if (c.req.path.startsWith("/console")) {
+			// Client console uses server-rendered inline scripts plus same-origin,
+			// integrity-bound AVAL modules and a same-origin decoder worker.
+			c.header(
+				"content-security-policy",
+				"default-src 'none'; script-src 'self' 'unsafe-inline'; worker-src 'self'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; media-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+			);
+		} else {
+			c.header(
+				"content-security-policy",
+				"default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+			);
+		}
+	};
+}

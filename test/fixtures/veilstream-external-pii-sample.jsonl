@@ -1,0 +1,3 @@
+{"id":"external_span_1","text":"Nina Patel met Acme Clinic in Montreal.","entities":[{"label":"PER","start":0,"end":10},{"label":"ORG","start":15,"end":26},{"label":"LOC","start":30,"end":38}]}
+{"id":"external_span_2","full_text":"Resident Sofia Ruiz emailed sofia@example.es from Madrid.","spans":[{"type":"PERSON_NAME","text":"Sofia Ruiz"},{"type":"GPE","text":"Madrid"}]}
+{"id":"external_tokens_1","tokens":["Carlos","Diaz","visited","River","Health","Department","in","Valencia","."],"labels":["B-PER","I-PER","O","B-ORG","I-ORG","I-ORG","O","B-LOC","O"]}

@@ -1,0 +1,23 @@
+# Python sidecar dependencies for src/inspector.py and src/pii_detector.py
+# Install with: pip install -r requirements.txt
+# For model downloads also run: python3 scripts/download_models.py
+
+# FastAPI + server
+fastapi>=0.111.0
+uvicorn[standard]>=0.29.0
+
+# ML inference — injection scanner + jailbreak scanner (inspector.py)
+transformers>=4.40.0
+torch>=2.2.0; sys_platform != "darwin" or platform_machine != "arm64"
+torch>=2.2.0; sys_platform == "darwin" and platform_machine == "arm64"
+accelerate>=0.29.0
+
+# HuggingFace Hub (model download)
+huggingface_hub>=0.22.0
+
+# PII detection (pii_detector.py)
+presidio-analyzer>=2.2.354
+presidio-anonymizer>=2.2.354
+spacy>=3.7.0
+# spaCy NLP model downloaded separately:
+#   python -m spacy download en_core_web_lg
