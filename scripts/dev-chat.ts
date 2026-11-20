@@ -117,13 +117,17 @@ if (useStandIn) {
 
 // Loaded after the settings above, which the app reads when it starts.
 const { app } = await import("../src/index.js");
-const { FREE_CHAT_UPSTREAM } = await import("../src/config.js");
+const { FREE_CHAT_RELAY, FREE_CHAT_UPSTREAM } = await import(
+	"../src/config.js"
+);
 serve({ fetch: app.fetch, port, hostname: "127.0.0.1" });
 console.log(`Chat page: http://127.0.0.1:${port}/chat`);
 console.log(
 	useStandIn
 		? `Model: local stand-in on port ${standInPort} (not a language model)`
-		: FREE_CHAT_UPSTREAM
-			? `Model: ${FREE_CHAT_UPSTREAM.model} at ${FREE_CHAT_UPSTREAM.baseUrl}`
-			: "Model: none. Chat answers 503 until FREE_CHAT_UPSTREAM_API_KEY is set.",
+		: FREE_CHAT_RELAY
+			? `Model: ${FREE_CHAT_RELAY.model} on ${FREE_CHAT_RELAY.kind}, encrypted in the browser`
+			: FREE_CHAT_UPSTREAM
+				? `Model: ${FREE_CHAT_UPSTREAM.model} at ${FREE_CHAT_UPSTREAM.baseUrl}`
+				: "Model: none. Chat answers 503 until FREE_CHAT_UPSTREAM_API_KEY is set.",
 );

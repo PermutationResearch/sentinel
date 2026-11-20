@@ -369,7 +369,7 @@ export const FEATURE_ERC8004_ACTIVE =
 // The provider and its one model come from FREE_CHAT_PROVIDER (a preset) or
 // FREE_CHAT_UPSTREAM_BASE_URL and FREE_CHAT_MODEL, plus
 // FREE_CHAT_UPSTREAM_API_KEY. See chat-provider.ts. Without them chat answers 503.
-/** Encrypted relay: on when the provider is Tinfoil. See routes/chat-relay.ts. */
+/** Encrypted relay: on when the provider is Tinfoil or Phala. See chat-provider.ts. */
 export const FREE_CHAT_RELAY = freeChatRelayFromEnv(process.env);
 /**
  * Plain chat, where this server reads each prompt to forward it. Off whenever

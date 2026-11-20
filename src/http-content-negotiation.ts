@@ -48,6 +48,10 @@ function responseFamily(path: string): "json" | "html" | "text" | "any" {
 	if (path === "/robots.txt") return "text";
 	if (path === "/billing/success" || path === "/billing/cancel") return "text";
 	if (path === "/billing/webhook") return "any";
+	// Chat replies stream as server-sent events; the relay also carries
+	// encrypted bodies and Intel's signed collateral.
+	if (path === "/chat/v1/chat/completions" || path.startsWith("/chat/e2e/"))
+		return "any";
 	// Passthrough may return JSON, SSE, HTML, or binary from the origin API.
 	if (
 		path.startsWith("/proxy/") &&

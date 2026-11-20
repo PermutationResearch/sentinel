@@ -100,10 +100,8 @@ import {
 import { callerToAgentId } from "./caller-agent-id.js";
 import { createChatAllowance } from "./chat-allowance.js";
 import { CHAT_APP_CSS, chatAppHtml, chatAppScript } from "./chat-app/page.js";
-import {
-	CHAT_SECURE_JS,
-	CHAT_SECURE_SHA256,
-} from "./chat-app/secure-bundle.generated.js";
+import * as phalaBundle from "./chat-app/phala-bundle.generated.js";
+import * as tinfoilBundle from "./chat-app/secure-bundle.generated.js";
 import {
 	appendComplianceAuditEvent,
 	iso42001ReadinessStatus,
@@ -417,6 +415,7 @@ import {
 } from "./reputation-store.js";
 import { adminRouter } from "./routes/admin.js";
 import { createChatRelayRouter } from "./routes/chat-relay.js";
+import { createPhalaRelayRouter } from "./routes/chat-relay-phala.js";
 import { createFreeChatRouter } from "./routes/free-chat.js";
 import { runtimeCacheGet, runtimeCacheSet } from "./runtime-cache.js";
 import { buildSecurityManifest } from "./security-manifest.js";
@@ -2103,6 +2102,20 @@ const InspectSchema = z.object({
 
 const app = new Hono<HonoEnv>();
 
+/**
+ * The few outside addresses the chat page's verifier calls directly. Each is
+ * public data that the browser checks for itself.
+ */
+function chatConnectSources(): string[] {
+	// Phala: the release allowlist is read from its contract on Base.
+	if (FREE_CHAT_RELAY?.kind === "phala") return ["https://mainnet.base.org"];
+	// Tinfoil's verifier only takes evidence over HTTPS, so a development
+	// machine without HTTPS fetches it from the provider, not this relay.
+	if (FREE_CHAT_RELAY?.kind === "tinfoil" && DEV_MODE)
+		return [new URL(FREE_CHAT_RELAY.attestationUrl).origin];
+	return [];
+}
+
 // Private mode exposes only the read/observe surface needed by local Hearth.
 app.use("*", async (c, next) => {
 	if (PRIVATE_MODE) {
@@ -2158,10 +2171,7 @@ app.use(
 	securityHeadersMiddleware(DEV_MODE, {
 		// The enclave verifier only takes evidence over HTTPS, so a development
 		// machine without HTTPS fetches it from the provider instead of the relay.
-		chatConnect:
-			DEV_MODE && FREE_CHAT_RELAY
-				? [new URL(FREE_CHAT_RELAY.attestationUrl).origin]
-				: [],
+		chatConnect: chatConnectSources(),
 	}),
 );
 app.use("/console/assets/*", serveStatic({ root: "./public" }));
@@ -11667,10 +11677,12 @@ app.get("/chat", (c) =>
 // The verification and encryption code. Its hash is its version, so a browser
 // that already has it downloads nothing.
 app.get("/chat/secure.js", (c) => {
-	const etag = `"${CHAT_SECURE_SHA256}"`;
+	const bundle =
+		FREE_CHAT_RELAY?.kind === "phala" ? phalaBundle : tinfoilBundle;
+	const etag = `"${bundle.CHAT_SECURE_SHA256}"`;
 	if (c.req.header("if-none-match") === etag)
 		return c.body(null, 304, { ...chatPageHeaders, etag });
-	return c.body(CHAT_SECURE_JS, 200, {
+	return c.body(bundle.CHAT_SECURE_JS, 200, {
 		...chatPageHeaders,
 		etag,
 		"content-type": "text/javascript; charset=utf-8",
@@ -11756,14 +11768,16 @@ const chatAllowance = createChatAllowance({
 // Encrypted chat: the browser encrypts to a verified enclave and this server
 // relays bytes it cannot read. The evidence route is public, like the evidence.
 app.use("/chat/e2e/v1/*", chatAccount);
+const chatRelayLimits = {
+	allowance: chatAllowance,
+	maxOutputTokens: FREE_CHAT_MAX_OUTPUT_TOKENS,
+	maxRequestBytes: FREE_CHAT_MAX_REQUEST_BYTES,
+};
 app.route(
 	"/chat/e2e",
-	createChatRelayRouter({
-		allowance: chatAllowance,
-		provider: FREE_CHAT_RELAY,
-		maxOutputTokens: FREE_CHAT_MAX_OUTPUT_TOKENS,
-		maxRequestBytes: FREE_CHAT_MAX_REQUEST_BYTES,
-	}),
+	FREE_CHAT_RELAY?.kind === "phala"
+		? createPhalaRelayRouter({ ...chatRelayLimits, provider: FREE_CHAT_RELAY })
+		: createChatRelayRouter({ ...chatRelayLimits, provider: FREE_CHAT_RELAY }),
 );
 
 app.use("/chat/v1/*", chatAccount);

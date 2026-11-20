@@ -4,10 +4,8 @@ import test from "node:test";
 import { Hono } from "hono";
 import { createChatAllowance } from "../src/chat-allowance.js";
 import { chatAppHtml } from "../src/chat-app/page.js";
-import {
-	CHAT_SECURE_JS,
-	CHAT_SECURE_SHA256,
-} from "../src/chat-app/secure-bundle.generated.js";
+import * as phalaBundle from "../src/chat-app/phala-bundle.generated.js";
+import * as tinfoilBundle from "../src/chat-app/secure-bundle.generated.js";
 import { freeChatRelayFromEnv } from "../src/chat-provider.js";
 import {
 	allowedEnclaveOrigin,
@@ -20,6 +18,7 @@ import type { User } from "../src/user-types.js";
 // relay's own rules; they do not decrypt anything, because the relay cannot.
 
 const PROVIDER = {
+	kind: "tinfoil" as const,
 	apiKey: "operator-key",
 	model: "deepseek-v4-1-flash",
 	attestationUrl: "https://atc.provider.test/attestation",
@@ -284,15 +283,26 @@ test("the evidence route passes the public bundle through without credentials", 
 	);
 });
 
-test("encrypted chat is on for Tinfoil only, and needs the operator's key", () => {
+test("encrypted chat is on for Tinfoil and Phala, and needs the operator's key", () => {
 	const key = { FREE_CHAT_UPSTREAM_API_KEY: " operator-key " };
 	assert.deepEqual(
 		freeChatRelayFromEnv({ ...key, FREE_CHAT_PROVIDER: "Tinfoil" }),
 		{
+			kind: "tinfoil",
 			apiKey: "operator-key",
 			model: "deepseek-v4-1-flash",
 			attestationUrl: "https://atc.tinfoil.sh/attestation",
 			enclaveDomain: "tinfoil.sh",
+		},
+	);
+	assert.deepEqual(
+		freeChatRelayFromEnv({ ...key, FREE_CHAT_PROVIDER: "phala" }),
+		{
+			kind: "phala",
+			apiKey: "operator-key",
+			model: "phala/deepseek-v4.1-flash-1017-uncensored",
+			baseUrl: "https://inference.phala.com/v1",
+			pccsUrl: "https://pccs.phala.network",
 		},
 	);
 	assert.equal(
@@ -303,11 +313,14 @@ test("encrypted chat is on for Tinfoil only, and needs the operator's key", () =
 		})?.model,
 		"gemma4-31b",
 	);
-	assert.equal(
-		freeChatRelayFromEnv({ FREE_CHAT_PROVIDER: "tinfoil" }),
-		undefined,
-	);
-	for (const provider of ["phala", "near", undefined])
+	for (const provider of ["tinfoil", "phala"])
+		assert.equal(
+			freeChatRelayFromEnv({ FREE_CHAT_PROVIDER: provider }),
+			undefined,
+			`${provider} without a key`,
+		);
+	// No documented way to relay chats unread, so these stay on the plain route.
+	for (const provider of ["near", undefined])
 		assert.equal(
 			freeChatRelayFromEnv({ ...key, FREE_CHAT_PROVIDER: provider }),
 			undefined,
@@ -335,32 +348,41 @@ test("the encrypted page loads the verification code and promises only what hold
 		"not claimed when it is not true",
 	);
 	assert.match(plain, /<div class="privacy" hidden>/);
-	assert.match(sealed, /Not checked: how recent the report is/);
+	assert.match(sealed, /id="privacy-checked"/);
+	assert.match(sealed, /id="privacy-limits"/);
 });
 
-test("the committed browser bundle is a plain script that matches its recorded hash", async () => {
-	const { createHash } = await import("node:crypto");
-	assert.equal(
-		createHash("sha256").update(CHAT_SECURE_JS).digest("hex"),
-		CHAT_SECURE_SHA256,
-	);
-	assert.doesNotThrow(() => new Function(CHAT_SECURE_JS));
-	assert.doesNotMatch(CHAT_SECURE_JS, /WebAssembly|\beval\(|new Function\(/);
-	assert.match(CHAT_SECURE_JS, /TinfoilSecure/);
-});
+for (const [name, bundle] of [
+	["tinfoil", tinfoilBundle],
+	["phala", phalaBundle],
+] as const) {
+	test(`the committed ${name} bundle is a plain script that matches its recorded hash`, async () => {
+		const { createHash } = await import("node:crypto");
+		assert.equal(
+			createHash("sha256").update(bundle.CHAT_SECURE_JS).digest("hex"),
+			bundle.CHAT_SECURE_SHA256,
+		);
+		assert.doesNotThrow(() => new Function(bundle.CHAT_SECURE_JS));
+		assert.doesNotMatch(
+			bundle.CHAT_SECURE_JS,
+			/WebAssembly|\beval\(|new Function\(/,
+		);
+		assert.match(bundle.CHAT_SECURE_JS, /ChatSecure/);
+	});
 
-test("the committed browser bundle is what the pinned package builds today", async () => {
-	const { readFileSync } = await import("node:fs");
-	const { buildChatSecureModule } = await import(
-		"../scripts/build-chat-secure.js"
-	);
-	const committed = readFileSync(
-		new URL("../src/chat-app/secure-bundle.generated.ts", import.meta.url),
-		"utf8",
-	);
-	assert.equal(
-		await buildChatSecureModule(),
-		committed,
-		"run: npx tsx scripts/build-chat-secure.ts",
-	);
-});
+	test(`the committed ${name} bundle is what the pinned packages build today`, async () => {
+		const { readFileSync } = await import("node:fs");
+		const { buildChatSecureModule, CHAT_SECURE_BUNDLES } = await import(
+			"../scripts/build-chat-secure.js"
+		);
+		const committed = readFileSync(
+			new URL(`../${CHAT_SECURE_BUNDLES[name].target}`, import.meta.url),
+			"utf8",
+		);
+		assert.equal(
+			await buildChatSecureModule(name),
+			committed,
+			"run: npx tsx scripts/build-chat-secure.ts",
+		);
+	});
+}

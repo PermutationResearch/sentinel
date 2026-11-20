@@ -6,13 +6,14 @@
  * addresses and model ids were read from each vendor's documentation on
  * 2026-11-20; check the vendor's model list before relying on an id.
  *
- * Choosing one of these puts the model on that hardware. It does not by
- * itself prove anything to a user: this server calls the provider over plain
- * HTTPS, verifies no attestation, and sees every prompt. Verification and
- * end-to-end encryption need the vendor's own client and are not done here.
+ * Choosing one of these puts the model on that hardware. For Tinfoil and Phala
+ * the chat page also verifies the hardware and encrypts in the browser (see
+ * freeChatRelayFromEnv). For NEAR, or any provider named by address, this
+ * server calls it over plain HTTPS, verifies nothing, and sees every prompt.
  */
 
 import type { ChatRelayProvider } from "./routes/chat-relay.js";
+import type { PhalaRelayProvider } from "./routes/chat-relay-phala.js";
 import type { FreeChatUpstream } from "./routes/free-chat.js";
 
 export const FREE_CHAT_PROVIDER_PRESETS: Record<
@@ -23,9 +24,11 @@ export const FREE_CHAT_PROVIDER_PRESETS: Record<
 		baseUrl: "https://inference.tinfoil.sh/v1",
 		model: "deepseek-v4-1-flash",
 	},
+	// Phala's own enclave serves this variant. Its plain "deepseek/…-1017" id
+	// may instead be routed to another provider's enclave.
 	phala: {
 		baseUrl: "https://inference.phala.com/v1",
-		model: "deepseek/deepseek-v4.1-flash-1017",
+		model: "phala/deepseek-v4.1-flash-1017-uncensored",
 	},
 	// NEAR's similarly named "deepseek/…" ids are its non-private tier.
 	near: {
@@ -57,22 +60,34 @@ export function freeChatUpstreamFromEnv(
 /**
  * The encrypted relay's provider, or undefined when it is off.
  *
- * It is on whenever the provider is Tinfoil, the one preset with a documented
- * way for a relay to carry chats it cannot read. Browsers then verify the
- * enclave and encrypt to it, and this server never receives chat text.
+ * It is on for the providers with a documented way to carry chats this server
+ * cannot read: Tinfoil (the whole request body is encrypted) and Phala (each
+ * message's text is). Browsers then verify the hardware and encrypt to it, and
+ * this server never receives chat text.
  */
 export function freeChatRelayFromEnv(
 	env: Record<string, string | undefined>,
-): ChatRelayProvider | undefined {
-	if (env.FREE_CHAT_PROVIDER?.trim().toLowerCase() !== "tinfoil")
-		return undefined;
+): ChatRelayProvider | PhalaRelayProvider | undefined {
+	const provider = env.FREE_CHAT_PROVIDER?.trim().toLowerCase();
 	const apiKey = env.FREE_CHAT_UPSTREAM_API_KEY?.trim();
 	if (!apiKey) return undefined;
-	return {
-		apiKey,
-		model:
-			env.FREE_CHAT_MODEL?.trim() || FREE_CHAT_PROVIDER_PRESETS.tinfoil.model,
-		attestationUrl: "https://atc.tinfoil.sh/attestation",
-		enclaveDomain: "tinfoil.sh",
-	};
+	if (provider === "tinfoil")
+		return {
+			kind: "tinfoil",
+			apiKey,
+			model:
+				env.FREE_CHAT_MODEL?.trim() || FREE_CHAT_PROVIDER_PRESETS.tinfoil.model,
+			attestationUrl: "https://atc.tinfoil.sh/attestation",
+			enclaveDomain: "tinfoil.sh",
+		};
+	if (provider === "phala")
+		return {
+			kind: "phala",
+			apiKey,
+			model:
+				env.FREE_CHAT_MODEL?.trim() || FREE_CHAT_PROVIDER_PRESETS.phala.model,
+			baseUrl: FREE_CHAT_PROVIDER_PRESETS.phala.baseUrl,
+			pccsUrl: "https://pccs.phala.network",
+		};
+	return undefined;
 }

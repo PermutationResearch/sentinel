@@ -55,19 +55,13 @@ export function chatClient(): void {
 	const privacyStatus = byId<HTMLDivElement>("privacy-status");
 	const privacyFacts = byId<HTMLDListElement>("privacy-facts");
 
-	type VerificationDocument = {
-		securityVerified?: boolean;
-		enclaveHost?: string;
-		configRepo?: string;
-		codeFingerprint?: string;
-		verifiedAt?: string;
+	type SecureConnection = {
+		fetch(path: string, init?: RequestInit): Promise<Response>;
+		facts: [string, string][];
+		checked: string;
+		notChecked: string;
 	};
-	type SecureClient = {
-		ready(): Promise<void>;
-		fetch(input: string, init?: RequestInit): Promise<Response>;
-		getVerificationDocument(): VerificationDocument;
-	};
-	let secure: SecureClient | null = null;
+	let secure: SecureConnection | null = null;
 
 	let chats = loadChats();
 	let active: Chat | null = null;
@@ -119,55 +113,38 @@ export function chatClient(): void {
 	function showPrivacy(
 		state: "checking" | "verified" | "failed",
 		detail: string,
-		document_?: VerificationDocument,
+		connection?: SecureConnection,
 	): void {
 		privacyStatus.dataset.state = state;
 		privacyStatus.textContent = detail;
 		privacyFacts.replaceChildren();
-		const facts: [string, string | undefined][] = [
-			["Enclave", document_?.enclaveHost],
-			["Code", document_?.configRepo],
-			["Measurement", document_?.codeFingerprint],
-			["Checked", document_?.verifiedAt],
-		];
-		for (const [label, value] of facts) {
-			if (!value) continue;
+		for (const [label, value] of connection?.facts ?? [])
 			privacyFacts.append(make("dt", "", label), make("dd", "", value));
-		}
+		byId<HTMLElement>("privacy-checked").textContent =
+			connection?.checked ?? "";
+		byId<HTMLElement>("privacy-limits").textContent =
+			connection?.notChecked ?? "";
 	}
 
 	/**
-	 * Verify the enclave and get a sender that encrypts to it. Until this
+	 * Verify the hardware and get a sender that encrypts to it. Until this
 	 * succeeds nothing can be sent: there is no unencrypted fallback.
 	 */
 	async function connectSecure(): Promise<void> {
 		secure = null;
-		showPrivacy("checking", "Checking the enclave…");
+		showPrivacy("checking", "Checking the hardware…");
 		const library = (
 			window as unknown as {
-				TinfoilSecure?: {
-					SecureClient: new (options: Record<string, string>) => SecureClient;
-				};
+				ChatSecure?: { connect(): Promise<SecureConnection> };
 			}
-		).TinfoilSecure;
+		).ChatSecure;
 		if (!library) {
 			showPrivacy("failed", "Not verified: the encryption code did not load.");
 			return;
 		}
-		// The verifier only takes its evidence over HTTPS. On a development
-		// machine without HTTPS it fetches from the provider directly.
-		const client = new library.SecureClient({
-			baseURL: `${location.origin}/chat/e2e/v1/`,
-			...(location.protocol === "https:"
-				? { attestationBundleURL: `${location.origin}/chat/e2e` }
-				: {}),
-		});
 		try {
-			await client.ready();
-			const evidence = client.getVerificationDocument();
-			if (evidence.securityVerified !== true) throw new Error("not verified");
-			secure = client;
-			showPrivacy("verified", "Encrypted · enclave verified", evidence);
+			secure = await library.connect();
+			showPrivacy("verified", "Encrypted · hardware verified", secure);
 		} catch (error) {
 			const reason = error instanceof Error ? error.message : "unknown error";
 			showPrivacy("failed", `Not verified, so nothing will be sent. ${reason}`);
@@ -362,7 +339,9 @@ export function chatClient(): void {
 			const messages = chat.messages.slice(0, -1);
 			if (encrypted && !secure) await connectSecure();
 			if (encrypted && !secure)
-				throw new Error("The enclave could not be verified. Nothing was sent.");
+				throw new Error(
+					"The hardware could not be verified. Nothing was sent.",
+				);
 			const response = secure
 				? await secure.fetch("chat/completions", {
 						method: "POST",
@@ -389,6 +368,7 @@ export function chatClient(): void {
 				failure = "This chat is too long to send. Start a new chat.";
 			else failure = await errorText(response, "The model could not answer.");
 		} catch (error) {
+			if (encrypted && !streaming.signal.aborted) secure = null;
 			if (!streaming.signal.aborted)
 				failure =
 					encrypted && error instanceof Error

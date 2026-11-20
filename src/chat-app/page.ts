@@ -68,7 +68,8 @@ export function chatAppHtml(options: {
 				<details>
 					<summary>What was checked</summary>
 					<dl id="privacy-facts"></dl>
-					<p class="fine">Checked in this browser: the hardware's signed report, the public signature on the released code, that the two match, and that the encryption key belongs to that hardware. Not checked: how recent the report is, or whether it has been revoked.</p>
+					<p class="fine" id="privacy-checked"></p>
+					<p class="fine" id="privacy-limits"></p>
 				</details>
 			</div>
 			<p class="fine">${storage}</p>

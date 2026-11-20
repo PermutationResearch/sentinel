@@ -22,6 +22,7 @@ import type { HonoEnv } from "../types.js";
 import { errorResponse } from "../utils/error-response.js";
 
 export type ChatRelayProvider = {
+	kind: "tinfoil";
 	apiKey: string;
 	/** The one model free accounts may use; the enclave enforces it. */
 	model: string;

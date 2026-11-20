@@ -63,6 +63,8 @@ test("the application serves the page and signs the browser in with a cookie", a
 		CUSTODY_AUTHORITY_FILE: join(dir, "custody-authorities.json"),
 		CUSTODY_GOVERNANCE_FILE: join(dir, "custody-governance.json"),
 		CHAT_APP_NAME: "Quiet Chat",
+		// Set explicitly so a developer's .env cannot switch the provider.
+		FREE_CHAT_PROVIDER: "",
 		FREE_CHAT_UPSTREAM_BASE_URL: "https://provider.test/v1",
 		FREE_CHAT_UPSTREAM_API_KEY: "provider-test-key",
 		FREE_CHAT_MODEL: "vendor/free-model",

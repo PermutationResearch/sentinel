@@ -31,6 +31,7 @@ test("with Tinfoil as the provider the application only relays encrypted chats",
 		CUSTODY_AUTHORITY_FILE: join(dir, "custody-authorities.json"),
 		CUSTODY_GOVERNANCE_FILE: join(dir, "custody-governance.json"),
 		FREE_CHAT_PROVIDER: "tinfoil",
+		FREE_CHAT_MODEL: "",
 		FREE_CHAT_UPSTREAM_API_KEY: "operator-key",
 		FREE_CHAT_PROMPTS: "2",
 	};
@@ -102,6 +103,8 @@ test("with Tinfoil as the provider the application only relays encrypted chats",
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
+					// What the browser sends for a streamed reply.
+					accept: "text/event-stream",
 					"ehbp-encapsulated-key": "ab".repeat(32),
 					"x-tinfoil-enclave-url": "https://inference.tinfoil.sh",
 					...headers,

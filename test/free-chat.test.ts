@@ -387,6 +387,8 @@ test("the application serves chat to signed-up accounts within the allowance", a
 		COMPLIANCE_AUDIT_FILE: join(dir, "compliance-audit.json"),
 		CUSTODY_AUTHORITY_FILE: join(dir, "custody-authorities.json"),
 		CUSTODY_GOVERNANCE_FILE: join(dir, "custody-governance.json"),
+		// Set explicitly so a developer's .env cannot switch the provider.
+		FREE_CHAT_PROVIDER: "",
 		FREE_CHAT_UPSTREAM_BASE_URL: "https://provider.test/v1",
 		FREE_CHAT_UPSTREAM_API_KEY: "provider-test-key",
 		FREE_CHAT_MODEL: "vendor/free-model",
@@ -443,10 +445,19 @@ test("the application serves chat to signed-up accounts within the allowance", a
 		assert.equal(forwarded[0].model, "vendor/free-model");
 		assert.equal(forwarded[0].max_tokens, 1024);
 
-		assert.equal(
-			(await call("/chat/v1/chat/completions", apiKey, PROMPT)).status,
-			200,
+		const streamed = await app.request(
+			"http://localhost:8000/chat/v1/chat/completions",
+			{
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					accept: "text/event-stream",
+					"x-api-key": apiKey,
+				},
+				body: JSON.stringify({ ...PROMPT, stream: true }),
+			},
 		);
+		assert.equal(streamed.status, 200, "a streamed reply may be asked for");
 		const third = await call("/chat/v1/chat/completions", apiKey, PROMPT);
 		assert.equal(third.status, 429);
 		assert.equal(forwarded.length, 2);
