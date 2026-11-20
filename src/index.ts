@@ -104,6 +104,12 @@ import { CHAT_APP_CSS, chatAppHtml, chatAppScript } from "./chat-app/page.js";
 import * as phalaBundle from "./chat-app/phala-bundle.generated.js";
 import * as tinfoilBundle from "./chat-app/secure-bundle.generated.js";
 import {
+	type ChatPasskeyStore,
+	filePasskeyStore,
+	pgPasskeyStore,
+	preparePasskeyTable,
+} from "./chat-passkeys.js";
+import {
 	appendComplianceAuditEvent,
 	iso42001ReadinessStatus,
 } from "./compliance.js";
@@ -423,6 +429,7 @@ import {
 import { adminRouter } from "./routes/admin.js";
 import { createChatBillingRouter } from "./routes/chat-billing.js";
 import { createChatLoginRouter } from "./routes/chat-login.js";
+import { createChatPasskeyRouter } from "./routes/chat-passkeys.js";
 import { createChatRelayRouter } from "./routes/chat-relay.js";
 import { createPhalaRelayRouter } from "./routes/chat-relay-phala.js";
 import { createFreeChatRouter } from "./routes/free-chat.js";
@@ -11826,6 +11833,45 @@ const chatAccount: MiddlewareHandler<HonoEnv> = async (c, next) => {
 	return next();
 };
 // One allowance for both ways of chatting, so they cannot be added together.
+
+// Passkeys. With a database they live in PostgreSQL, set up at start-up; a
+// development server without one keeps them in a local file.
+let chatPasskeyBackend: ChatPasskeyStore | null =
+	process.env.DATABASE_URL?.trim()
+		? null
+		: filePasskeyStore(
+				process.env.CHAT_PASSKEYS_FILE ??
+					`${process.env.DATA_DIR ?? "./data"}/chat-passkeys.json`,
+			);
+const passkeyBackend = (): ChatPasskeyStore => {
+	if (!chatPasskeyBackend) throw new Error("Passkeys are not ready yet");
+	return chatPasskeyBackend;
+};
+const chatPasskeys: ChatPasskeyStore = {
+	add: (passkey) => passkeyBackend().add(passkey),
+	get: (id) => passkeyBackend().get(id),
+	listByUser: (userId) => passkeyBackend().listByUser(userId),
+	markUsed: (id, counter, at) => passkeyBackend().markUsed(id, counter, at),
+	remove: (userId, id) => passkeyBackend().remove(userId, id),
+};
+app.use("/chat/passkeys", chatAccount);
+app.use("/chat/passkeys/*", chatAccount);
+app.route(
+	"/chat",
+	createChatPasskeyRouter({
+		rpName: CHAT_APP_NAME,
+		baseUrl: BASE_URL,
+		store: {
+			get: redisGet,
+			set: redisSet,
+			setNx: redisSetNx,
+			del: redisDel,
+		},
+		passkeys: chatPasskeys,
+		findUserById: getUserByIdAuthoritative,
+		startSession: startChatSession,
+	}),
+);
 const chatAllowance = createChatAllowance({
 	limit: FREE_CHAT_PROMPTS,
 	windowMs: FREE_CHAT_WINDOW_MS,
@@ -11925,6 +11971,8 @@ if (isMainModule) {
 		if (!PRIVATE_MODE) startReportingScheduler();
 		if (pool) {
 			if (OUTBOX_LOCAL_ARCHIVE) {
+			await preparePasskeyTable(pool);
+			chatPasskeyBackend = pgPasskeyStore(pool);
 				await preparePrivateOutboxArchive(pool);
 				startUserOutboxDispatcher(pool, privateOutboxPublisher(pool, "user"));
 				startSecurityOutboxDispatcher(

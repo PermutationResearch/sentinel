@@ -1,7 +1,7 @@
 /**
  * Try the chat page on this machine without a model provider.
  *
- *   npm run chat:dev          then open http://127.0.0.1:8790/chat
+ *   npm run chat:dev          then open http://localhost:8790/chat
  *
  * Starts Sentinel in development mode plus a STAND-IN model on the next port.
  * The stand-in is not a language model: it streams a fixed, clearly labelled
@@ -26,7 +26,8 @@ const dataDir = join(process.cwd(), "data", "dev-chat");
 const defaults: Record<string, string> = {
 	DEV_MODE: "true",
 	PORT: String(port),
-	BASE_URL: `http://127.0.0.1:${port}`,
+	// localhost, not 127.0.0.1: browsers refuse passkeys on an IP address.
+	BASE_URL: `http://localhost:${port}`,
 	REPUTATION_BACKEND: "offchain",
 	PRIVY_ENABLED: "false",
 	REPORTS_ENABLED: "false",
@@ -121,7 +122,7 @@ const { FREE_CHAT_RELAY, FREE_CHAT_UPSTREAM } = await import(
 	"../src/config.js"
 );
 serve({ fetch: app.fetch, port, hostname: "127.0.0.1" });
-console.log(`Chat page: http://127.0.0.1:${port}/chat`);
+console.log(`Chat page: http://localhost:${port}/chat`);
 console.log(
 	useStandIn
 		? `Model: local stand-in on port ${standInPort} (not a language model)`

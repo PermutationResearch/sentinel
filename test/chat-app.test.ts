@@ -116,6 +116,16 @@ test("the application serves the page and signs the browser in with a cookie", a
 			signedIn: false,
 		});
 		assert.equal(
+			(await call("/chat/passkeys")).status,
+			401,
+			"listing passkeys needs a signed-in browser",
+		);
+		assert.equal(
+			(await call("/chat/passkeys/options", { body: {} })).status,
+			401,
+			"adding a passkey needs a signed-in browser",
+		);
+		assert.equal(
 			(await call("/chat/v1/chat/completions", { body: prompt })).status,
 			401,
 			"no key and no cookie",
