@@ -141,10 +141,18 @@ export function chatAppHtml(options: {
 			</div>
 			<div class="thread" id="thread"></div>
 			<div class="dock">
-				<form class="composer" id="composer">
-					<textarea id="prompt" rows="2" placeholder="Ask anything" aria-label="Message"></textarea>
-					<button class="btn btn-primary" id="send" type="submit">Send</button>
-				</form>
+				<div class="composer-card">
+					<div class="composer-strip">
+						<button class="strip-upsell" id="strip-upsell" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"></path></svg><span id="strip-upsell-text"></span></button>
+						<span class="strip-plan" id="strip-plan"></span>
+						<button class="strip-status" id="strip-status" type="button" title="What was checked"${encrypted ? "" : " hidden"}><span class="dot" aria-hidden="true"></span><span id="strip-status-text">Checking</span></button>
+					</div>
+					<form class="composer" id="composer">
+						<textarea id="prompt" rows="1" placeholder="Ask anything…" aria-label="Message"></textarea>
+						<button class="send-btn" id="send" type="submit" aria-label="Send" data-state="send"><svg class="send-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7"></path><path d="M12 19V5"></path></svg><svg class="stop-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"></rect></svg></button>
+					</form>
+				</div>
+				<div class="suggestions" id="suggestions" aria-label="Suggested prompts"></div>
 				<div class="notice" id="notice" role="status"></div>
 			</div>
 		</section>
@@ -717,7 +725,7 @@ input:focus, textarea:focus { outline: none; border-color: var(--fg); }
 
 .chat { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .thread { flex: 1; min-height: 0; overflow-y: auto; padding: 28px 24px 12px; }
-.msg, .empty, .composer, .notice { width: min(760px, 100%); margin: 0 auto; }
+.msg, .empty, .composer-card, .suggestions, .notice { width: min(760px, 100%); margin: 0 auto; }
 .msg { padding: 14px 0; border-top: 1px solid var(--line); }
 .msg:first-child { border-top: 0; }
 .who { margin-bottom: 6px; font: 500 11px/1 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
@@ -737,8 +745,83 @@ input:focus, textarea:focus { outline: none; border-color: var(--fg); }
 .empty-title { font-size: 24px; letter-spacing: -0.02em; font-weight: 600; }
 .empty-note { color: var(--muted); }
 .dock { padding: 12px 24px 20px; }
-.composer { display: flex; align-items: flex-end; gap: 8px; }
 textarea { min-height: 54px; max-height: 240px; padding: 9px 12px; resize: vertical; line-height: 1.5; }
+
+/* The composer: a card with a status strip on top and the message box below,
+   then starter prompts under a new chat. */
+.composer-card { padding: 4px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); }
+.composer-strip { display: flex; align-items: center; gap: 12px; min-height: 30px; padding: 4px 10px 6px; font-size: 12px; color: var(--muted); }
+.strip-upsell, .strip-status { display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; color: inherit; font-size: 12px; cursor: pointer; }
+.strip-upsell svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
+.strip-upsell:hover, .strip-status:hover { color: var(--fg); }
+.strip-upsell { min-width: 0; text-align: left; }
+.strip-upsell span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.strip-upsell svg { flex: none; }
+.strip-plan { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.strip-status { margin-left: auto; flex: none; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+.strip-status[data-state="verified"] .dot { background: #3fb950; box-shadow: 0 0 0 3px rgba(63, 185, 80, 0.16); }
+.strip-status[data-state="failed"] { color: var(--warn); }
+.strip-status[data-state="failed"] .dot { background: var(--warn); }
+.composer {
+	display: flex;
+	align-items: flex-end;
+	gap: 8px;
+	padding: 6px 6px 6px 14px;
+	border: 1px solid var(--line-strong);
+	border-radius: 12px;
+	background: var(--field);
+}
+.composer:focus-within { border-color: var(--muted); }
+.composer textarea {
+	flex: 1;
+	min-height: 32px;
+	max-height: 200px;
+	padding: 6px 0;
+	border: 0;
+	border-radius: 0;
+	background: none;
+	resize: none;
+	line-height: 1.45;
+}
+.composer textarea:focus { outline: none; }
+.send-btn {
+	flex: none;
+	display: grid;
+	place-items: center;
+	width: 32px;
+	height: 32px;
+	padding: 0;
+	border: 0;
+	border-radius: 8px;
+	background: var(--invert-bg);
+	color: var(--invert-fg);
+	cursor: pointer;
+}
+.send-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.send-btn .stop-icon { fill: currentColor; stroke: none; }
+.send-btn[data-state="send"] .stop-icon, .send-btn[data-state="stop"] .send-icon { display: none; }
+.send-btn:disabled { opacity: 0.35; cursor: default; }
+.suggestions { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 12px; }
+.suggestions:empty { display: none; }
+.chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	height: 34px;
+	padding: 0 12px;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	background: var(--panel);
+	color: var(--fg);
+	font-size: 13px;
+	cursor: pointer;
+	white-space: nowrap;
+}
+.chip svg { width: 15px; height: 15px; flex: none; fill: none; stroke: var(--muted); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.chip:hover { border-color: var(--line-strong); }
+.chip:hover svg { stroke: var(--fg); }
+.chip-more { width: 34px; padding: 0; justify-content: center; }
 .notice { min-height: 20px; padding-top: 8px; color: var(--warn); font-size: 13px; }
 
 @media (max-width: 720px) {
@@ -774,6 +857,7 @@ textarea { min-height: 54px; max-height: 240px; padding: 9px 12px; resize: verti
 	.thread { padding: 48px 16px 8px; }
 	.plans { padding-top: 52px; }
 	.dock { padding: 8px 16px 14px; }
+	.suggestions { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
 	.row { flex-direction: column; }
 }
 `;

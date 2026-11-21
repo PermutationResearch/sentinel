@@ -163,6 +163,15 @@ export function chatClient(): void {
 			target.dataset.state = state;
 			target.textContent = detail;
 		}
+		// The composer's strip says it in two words.
+		const strip = byId<HTMLButtonElement>("strip-status");
+		strip.dataset.state = state;
+		byId<HTMLElement>("strip-status-text").textContent =
+			state === "verified"
+				? "Encrypted"
+				: state === "checking"
+					? "Checking hardware"
+					: "Not verified";
 		privacyFacts.replaceChildren();
 		for (const [label, value] of connection?.facts ?? [])
 			privacyFacts.append(make("dt", "", label), make("dd", "", value));
@@ -715,7 +724,130 @@ export function chatClient(): void {
 	function render(): void {
 		renderChats();
 		renderThread();
-		sendButton.textContent = streaming ? "Stop" : "Send";
+		renderSuggestions();
+		sendButton.dataset.state = streaming ? "stop" : "send";
+		sendButton.setAttribute("aria-label", streaming ? "Stop" : "Send");
+	}
+
+	/** The message box grows with its text, up to its maximum height. */
+	function fitPrompt(): void {
+		promptBox.style.height = "auto";
+		promptBox.style.height = `${promptBox.scrollHeight}px`;
+	}
+	promptBox.addEventListener("input", fitPrompt);
+
+	// Starter prompts under a new chat. Choosing one fills the box; nothing is
+	// sent, so no prompt is spent by accident.
+	const SUGGESTIONS: { label: string; text: string; icon: string[] }[] = [
+		{
+			label: "Write a difficult email",
+			text: "Help me write a difficult email. The situation: ",
+			icon: [
+				"M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z",
+				"m22 7-8.99 5.73a2 2 0 0 1-2.02 0L2 7",
+			],
+		},
+		{
+			label: "Explain it simply",
+			text: "Explain this to me like I am new to it: ",
+			icon: [
+				"M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5",
+				"M9 18h6",
+				"M10 22h4",
+			],
+		},
+		{
+			label: "Plan my week",
+			text: "Help me plan my week. What I need to get done: ",
+			icon: [
+				"M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z",
+				"M8 2v4",
+				"M16 2v4",
+				"M3 10h18",
+			],
+		},
+		{
+			label: "Summarize a text",
+			text: "Summarize this in a few points:\n\n",
+			icon: [
+				"M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z",
+				"M14 2v4a2 2 0 0 0 2 2h4",
+				"M16 13H8",
+				"M16 17H8",
+			],
+		},
+		{
+			label: "Think through a decision",
+			text: "Help me think through a decision. The options are: ",
+			icon: [
+				"M7.9 20A9 9 0 1 0 4 16.1L2 22Z",
+				"M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3",
+				"M12 17h.01",
+			],
+		},
+		{
+			label: "Review my code",
+			text: "Review this code and point out problems:\n\n",
+			icon: ["m16 18 6-6-6-6", "m8 6-6 6 6 6"],
+		},
+		{
+			label: "Translate something",
+			text: "Translate this into English, keeping the tone: ",
+			icon: [
+				"m5 8 6 6",
+				"m4 14 6-6 2-3",
+				"M2 5h12",
+				"M7 2h1",
+				"m22 22-5-10-5 10",
+				"M14 18h6",
+			],
+		},
+		{
+			label: "Prepare for a conversation",
+			text: "Help me prepare for a conversation with ",
+			icon: [
+				"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2",
+				"M5 7a4 4 0 1 0 8 0a4 4 0 1 0-8 0",
+				"M22 21v-2a4 4 0 0 0-3-3.87",
+				"M16 3.13a4 4 0 0 1 0 7.75",
+			],
+		},
+	];
+	const suggestionBox = byId<HTMLDivElement>("suggestions");
+	let allSuggestions = false;
+
+	function renderSuggestions(): void {
+		suggestionBox.replaceChildren();
+		if (streaming || (active && active.messages.length > 0)) return;
+		const shown = allSuggestions ? SUGGESTIONS : SUGGESTIONS.slice(0, 3);
+		for (const suggestion of shown) {
+			const chip = make("button", "chip");
+			chip.type = "button";
+			chip.append(icon(suggestion.icon), make("span", "", suggestion.label));
+			chip.addEventListener("click", () => {
+				promptBox.value = suggestion.text;
+				fitPrompt();
+				promptBox.focus();
+				promptBox.setSelectionRange(
+					promptBox.value.length,
+					promptBox.value.length,
+				);
+			});
+			suggestionBox.append(chip);
+		}
+		if (!allSuggestions) {
+			const more = make("button", "chip chip-more");
+			more.type = "button";
+			more.setAttribute("aria-label", "More suggestions");
+			more.title = "More suggestions";
+			more.append(icon(ICONS.more));
+			more.addEventListener("click", () => {
+				allSuggestions = true;
+				renderSuggestions();
+				(suggestionBox.children[3] as HTMLElement | undefined)?.focus();
+			});
+			suggestionBox.append(more);
+		}
 	}
 
 	function show(view: "auth" | "chat" | "plans"): void {
@@ -829,6 +961,7 @@ export function chatClient(): void {
 			// Nothing came back: take the unanswered turn out and hand the text back.
 			chat.messages.splice(-2, 2);
 			if (failure || !promptBox.value) promptBox.value = text;
+			fitPrompt();
 			if (chat.messages.length === 0) {
 				chats = chats.filter((other) => other !== chat);
 				active = null;
@@ -850,6 +983,7 @@ export function chatClient(): void {
 		const text = promptBox.value.trim();
 		if (!text) return;
 		promptBox.value = "";
+		fitPrompt();
 		void send(text);
 	});
 
@@ -1058,6 +1192,17 @@ export function chatClient(): void {
 			: "";
 		planGrid.replaceChildren();
 		const subscribed = list.current !== "free";
+		// The composer's strip: on the free plan, the most a plan offers.
+		const best = [...list.plans].sort(
+			(a, b) => b.promptsPerDay - a.promptsPerDay,
+		)[0];
+		const upsell = !subscribed && best !== undefined && best.id !== "free";
+		byId<HTMLButtonElement>("strip-upsell").hidden = !upsell;
+		byId<HTMLElement>("strip-upsell-text").textContent = upsell
+			? `Get ${best.promptsPerDay} prompts a day with ${best.name}`
+			: "";
+		byId<HTMLElement>("strip-plan").textContent =
+			!upsell && current ? `${current.name} plan` : "";
 		for (const plan of list.plans) {
 			const card = make("div", "plan-card");
 			card.dataset.current = String(plan.id === list.current);
@@ -1156,12 +1301,19 @@ export function chatClient(): void {
 		if (section === "account") void refreshPasskeys();
 	}
 
-	byId<HTMLButtonElement>("open-settings").addEventListener("click", () => {
+	function openSettings(section = settingsSection): void {
 		closeMenu();
 		closeDrawer();
-		showSection(settingsSection);
+		showSection(section);
 		if (!settings.open) settings.showModal();
-	});
+	}
+	byId<HTMLButtonElement>("open-settings").addEventListener("click", () =>
+		openSettings(),
+	);
+	byId<HTMLButtonElement>("strip-status").addEventListener("click", () =>
+		openSettings("safeguards"),
+	);
+	byId<HTMLButtonElement>("strip-upsell").addEventListener("click", openPlans);
 	byId<HTMLButtonElement>("close-settings").addEventListener("click", () =>
 		settings.close(),
 	);
