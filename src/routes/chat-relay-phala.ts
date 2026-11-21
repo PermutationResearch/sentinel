@@ -20,6 +20,7 @@
 
 import { type Context, Hono } from "hono";
 import type { ChatAllowance, ChatAllowanceStore } from "../chat-allowance.js";
+import { isToolCallTurn } from "../chat-app/e2ee-v2.js";
 import type { HonoEnv } from "../types.js";
 import { errorResponse } from "../utils/error-response.js";
 
@@ -190,14 +191,23 @@ export function createPhalaRelayRouter(deps: PhalaRelayDeps): Hono<HonoEnv> {
 			body.messages.length === 0
 		)
 			return errorResponse(c, 422, "messages must be a non-empty list");
-		// Readable text must not arrive here, so it is not accepted.
-		const sealed = body.messages.every(
-			(message: unknown) =>
-				typeof message === "object" &&
-				message !== null &&
-				typeof (message as { content?: unknown }).content === "string" &&
-				SEALED_TEXT.test((message as { content: string }).content),
-		);
+		// Readable text must not arrive here, so it is not accepted. An assistant
+		// turn that only calls tools has no text; its tool calls stay readable,
+		// as E2EE v2 defines no sealed form for them (see e2ee-v2.ts).
+		const isSealed = (message: unknown) =>
+			typeof message === "object" &&
+			message !== null &&
+			typeof (message as { content?: unknown }).content === "string" &&
+			SEALED_TEXT.test((message as { content: string }).content);
+		const sealed =
+			body.messages.some(isSealed) &&
+			body.messages.every(
+				(message: unknown) =>
+					isSealed(message) ||
+					(typeof message === "object" &&
+						message !== null &&
+						isToolCallTurn(message as Record<string, unknown>)),
+			);
 		if (!sealed)
 			return errorResponse(c, 400, "This route only takes encrypted requests");
 		// The model is bound into every seal, so it is checked, not rewritten.

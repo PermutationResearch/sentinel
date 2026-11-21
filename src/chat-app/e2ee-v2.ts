@@ -194,6 +194,22 @@ export async function openField(
 	return new TextDecoder("utf-8", { fatal: true }).decode(opened);
 }
 
+/** An assistant turn that only calls tools: no text to seal. */
+export function isToolCallTurn(message: {
+	role?: unknown;
+	content?: unknown;
+	tool_calls?: unknown;
+}): boolean {
+	return (
+		message.role === "assistant" &&
+		(message.content === null ||
+			message.content === undefined ||
+			message.content === "") &&
+		Array.isArray(message.tool_calls) &&
+		message.tool_calls.length > 0
+	);
+}
+
 type ChatMessage = {
 	role?: unknown;
 	content?: unknown;
@@ -207,7 +223,10 @@ export type ChatRequestBody = {
 
 /**
  * Seal every message's text. A message whose content is not plain text is
- * refused: nothing here will send content it has not sealed.
+ * refused: nothing here will send content it has not sealed. The one message
+ * left as it is: an assistant turn that only calls tools (no text), as coding
+ * agents send. E2EE v2 defines no sealed form for tool calls, so their names
+ * and arguments stay readable to the relay and the gateway.
  */
 export async function sealChatRequest(
 	body: ChatRequestBody,
@@ -218,8 +237,11 @@ export async function sealChatRequest(
 		throw new Error("The sealed model must be the request's model");
 	if (!Array.isArray(body.messages) || body.messages.length === 0)
 		throw new Error("A chat request needs messages");
+	if (!body.messages.some((message) => !isToolCallTurn(message)))
+		throw new Error("A chat request needs at least one message with text");
 	const messages = await Promise.all(
 		body.messages.map(async (message, index) => {
+			if (isToolCallTurn(message)) return { ...message, content: null };
 			if (typeof message.content !== "string" || message.content === "")
 				throw new Error("Only plain-text messages can be sent encrypted");
 			return {

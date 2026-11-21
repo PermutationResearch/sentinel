@@ -174,6 +174,40 @@ test("readable text, missing encryption headers or another model are refused", a
 	assert.equal(h.calls.length, 0, "nothing was forwarded");
 });
 
+test("an assistant turn that only calls tools passes; one with readable text does not", async () => {
+	const h = harness();
+	const toolCalls = [
+		{ id: "c1", type: "function", function: { name: "ls", arguments: "{}" } },
+	];
+	const agentTurn = {
+		...h.request,
+		messages: [
+			{ role: "user", content: SEALED },
+			{ role: "assistant", content: null, tool_calls: toolCalls },
+			{ role: "tool", tool_call_id: "c1", content: SEALED },
+		],
+	};
+	assert.equal((await h.send(agentTurn)).status, 200);
+	assert.deepEqual(
+		JSON.parse(h.calls[0].body).messages[1].tool_calls,
+		toolCalls,
+	);
+	const readableBesideCalls = await h.send({
+		...h.request,
+		messages: [
+			{ role: "user", content: SEALED },
+			{ role: "assistant", content: "plain words", tool_calls: toolCalls },
+		],
+	});
+	assert.equal(readableBesideCalls.status, 400);
+	const nothingSealed = await h.send({
+		...h.request,
+		messages: [{ role: "assistant", content: null, tool_calls: toolCalls }],
+	});
+	assert.equal(nothingSealed.status, 400, "at least one field must be sealed");
+	assert.equal(h.calls.length, 1, "refused requests were not forwarded");
+});
+
 test("a reply the gateway did not seal is not passed on, and failures cost nothing", async () => {
 	const h = harness(2);
 	h.state.reply = () =>

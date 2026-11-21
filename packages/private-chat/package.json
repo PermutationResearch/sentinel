@@ -1,0 +1,33 @@
+{
+  "name": "@sentinel/private-chat",
+  "version": "0.1.0-developer-preview",
+  "description": "Use Private Chat's confidential model from Claude Code, Codex and your own code. The hardware check and the encryption run on your machine.",
+  "type": "module",
+  "bin": {
+    "private-chat": "bin/private-chat.mjs"
+  },
+  "files": [
+    "bin",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20.18.1"
+  },
+  "dependencies": {
+    "@phala/aci-verifier": "0.11.1"
+  },
+  "publishConfig": {
+    "access": "public",
+    "tag": "developer-preview"
+  },
+  "keywords": [
+    "private-chat",
+    "confidential-computing",
+    "mcp",
+    "claude-code",
+    "codex",
+    "openai-compatible",
+    "privacy"
+  ],
+  "license": "UNLICENSED"
+}

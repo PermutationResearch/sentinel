@@ -175,6 +175,69 @@ test("a chat request has every message's text sealed and nothing else changed", 
 	);
 });
 
+test("an assistant turn that only calls tools is sent as it is; every text is still sealed", async () => {
+	const gateway = await generateKeyPair();
+	const call = {
+		id: "call_1",
+		type: "function",
+		function: { name: "read_file", arguments: '{"path":"a.ts"}' },
+	};
+	const sealed = await sealChatRequest(
+		{
+			model: "demo-model",
+			messages: [
+				{ role: "user", content: "open a.ts" },
+				{ role: "assistant", content: null, tool_calls: [call] },
+				{ role: "tool", tool_call_id: "call_1", content: "secret file body" },
+			],
+		},
+		gateway.publicKey,
+		VECTOR,
+	);
+	assert.equal(sealed.messages[1].content, null);
+	assert.deepEqual(
+		sealed.messages[1].tool_calls,
+		[call],
+		"tool calls have no sealed form in E2EE v2 and stay readable",
+	);
+	assert.doesNotMatch(JSON.stringify(sealed), /secret file body|open a\.ts/);
+	assert.equal(
+		await openField(
+			sealed.messages[2].content as string,
+			gateway.privateKey,
+			requestAad(VECTOR, "messages.2.content"),
+		),
+		"secret file body",
+		"a tool result is text, so it is sealed",
+	);
+	await assert.rejects(
+		sealChatRequest(
+			{
+				model: "demo-model",
+				messages: [{ role: "assistant", content: null, tool_calls: [call] }],
+			},
+			gateway.publicKey,
+			VECTOR,
+		),
+		/at least one message with text/,
+	);
+	await assert.rejects(
+		sealChatRequest(
+			{
+				model: "demo-model",
+				messages: [
+					{ role: "user", content: "x" },
+					{ role: "assistant", content: null },
+				],
+			},
+			gateway.publicKey,
+			VECTOR,
+		),
+		/plain-text/,
+		"an empty turn without tool calls is still refused",
+	);
+});
+
 test("a reply opens its sealed text, whole or streamed, and refuses tampering", async () => {
 	const client = await generateKeyPair();
 	const seal = (value: string, field: string, id = "chatcmpl-9") =>
