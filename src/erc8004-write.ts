@@ -19,26 +19,45 @@ type Erc8004WalletClient = {
 
 const ZERO32 = `0x${"00".repeat(32)}` as `0x${string}`;
 
+/** A numeric setting; unset, blank or non-numeric values use the fallback. */
+function numberSetting(name: string, fallback: number): number {
+	const raw = process.env[name]?.trim();
+	if (!raw) return fallback;
+	const value = Number(raw);
+	return Number.isFinite(value) ? value : fallback;
+}
+
 const TX_CONFIRMATIONS = Math.max(
 	1,
-	Number(process.env.ERC8004_TX_CONFIRMATIONS ?? "1"),
+	numberSetting("ERC8004_TX_CONFIRMATIONS", 1),
 );
 const RECEIPT_TIMEOUT_MS = Math.max(
 	30_000,
-	Number(process.env.ERC8004_TX_RECEIPT_TIMEOUT_MS ?? "180_000"),
+	numberSetting("ERC8004_TX_RECEIPT_TIMEOUT_MS", 180_000),
 );
 const MAX_TAG_CHARS = Math.min(
 	512,
-	Math.max(32, Number(process.env.ERC8004_FEEDBACK_TAG_MAX ?? "128")),
+	Math.max(32, numberSetting("ERC8004_FEEDBACK_TAG_MAX", 128)),
 );
 const MAX_URI_CHARS = Math.min(
 	4096,
-	Math.max(256, Number(process.env.ERC8004_FEEDBACK_URI_MAX ?? "2048")),
+	Math.max(256, numberSetting("ERC8004_FEEDBACK_URI_MAX", 2048)),
 );
 const MAX_ENDPOINT_CHARS = Math.min(
 	4096,
-	Math.max(64, Number(process.env.ERC8004_ENDPOINT_MAX ?? "2048")),
+	Math.max(64, numberSetting("ERC8004_ENDPOINT_MAX", 2048)),
 );
+
+/** The limits this module applies to ERC-8004 writes, after reading settings. */
+export function erc8004WriteLimits() {
+	return {
+		txConfirmations: TX_CONFIRMATIONS,
+		receiptTimeoutMs: RECEIPT_TIMEOUT_MS,
+		maxTagChars: MAX_TAG_CHARS,
+		maxUriChars: MAX_URI_CHARS,
+		maxEndpointChars: MAX_ENDPOINT_CHARS,
+	};
+}
 
 function sleepMs(ms: number): Promise<void> {
 	return new Promise((r) => setTimeout(r, ms));

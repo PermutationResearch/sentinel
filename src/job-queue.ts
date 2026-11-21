@@ -204,6 +204,21 @@ export function queueStats(): QueueStats {
 	};
 }
 
+export type PublicQueueStats = Omit<QueueStats, "dlq"> & {
+	dlq: { size: number };
+};
+
+/**
+ * Queue counts that are safe to publish without authentication. Dead-letter
+ * entries carry job names and error text, which can hold identifiers or
+ * credentials, so only their count is included; admins read them from
+ * `queueStats()`.
+ */
+export function publicQueueStats(): PublicQueueStats {
+	const { dlq: deadLetters, ...counts } = queueStats();
+	return { ...counts, dlq: { size: deadLetters.size } };
+}
+
 /** Drain and wait until the queue is empty (useful in tests). */
 export async function drainQueue(timeoutMs = 5_000): Promise<void> {
 	const deadline = Date.now() + timeoutMs;

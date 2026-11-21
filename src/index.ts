@@ -284,7 +284,7 @@ import {
 import { assessIdentityConfidence } from "./identity-confidence.js";
 import { billInferenceTokens, parseTokenUsage } from "./inference-gateway.js";
 import { inspectPromptFallback } from "./inspect-fallback.js";
-import { enqueueJob, queueStats } from "./job-queue.js";
+import { enqueueJob, publicQueueStats } from "./job-queue.js";
 import { logger } from "./logger.js";
 import { adminAuditMiddleware } from "./middleware/admin-audit.js";
 import { createAuthMiddleware } from "./middleware/auth.js";
@@ -764,6 +764,11 @@ function apiKeyFromCallerId(callerId: string): string | undefined {
 	return undefined;
 }
 
+/** A short, stable label for an API key in job names and logs; never the key. */
+function apiKeyLabel(apiKey: string): string {
+	return createHash("sha256").update(apiKey).digest("hex").slice(0, 16);
+}
+
 // ── Session soft-score accumulator (Gap 2 — split-instruction detection) ──────
 // Stores the running sum of ML confidence scores per session in Redis.
 // When the aggregate exceeds SESSION_ACCUM_THRESHOLD across multiple requests
@@ -813,7 +818,7 @@ async function applyIpClusterPenalty(sourceApiKey: string): Promise<void> {
 			"ip-cluster",
 		).catch((e: unknown) => {
 			logger.warn(
-				{ err: getErrorMessage(e), siblingKey },
+				{ err: getErrorMessage(e), siblingKey: apiKeyLabel(siblingKey) },
 				"IP cluster writeFeedback failed",
 			);
 		});
@@ -865,10 +870,14 @@ async function autoFlagAgent(
 
 	// Penalise IP-linked sibling agents (key-rotation breaker)
 	if (apiKey)
-		enqueueJob(`ipCluster:${apiKey}`, () => applyIpClusterPenalty(apiKey), {
-			priority: "high",
-			maxRetries: 2,
-		});
+		enqueueJob(
+			`ipCluster:${apiKeyLabel(apiKey)}`,
+			() => applyIpClusterPenalty(apiKey),
+			{
+				priority: "high",
+				maxRetries: 2,
+			},
+		);
 }
 
 /** Write reputation feedback — never throws (fire-and-forget safe). */
@@ -2247,7 +2256,7 @@ async function buildHealthPayload() {
 		timestamp: new Date().toISOString(),
 		cache: { ...cacheStats(), backend: cacheBackend },
 		reputationBackend: REPUTATION_BACKEND,
-		queue: queueStats(),
+		queue: publicQueueStats(),
 		inspector: {
 			status: inspectorStatus,
 			checkedAt: inspectorCheckedAt
@@ -6194,6 +6203,20 @@ app.delete("/entities/:type/:value", requireApiKey, async (c) => {
 
 // ─── Proxy: register + list ───────────────────────────────────────────────────
 
+// Stored secrets are encrypted as `enc:<iv>:<tag>:<ciphertext>`, and the proxy
+// store passes values already in that form through unchanged. Accepting that
+// form from a request would let a caller register another tenant's stored
+// ciphertext and have the proxy decrypt and forward it, so request secrets
+// must be plain.
+const STORED_CIPHERTEXT_MESSAGE =
+	"must be the plain secret, not a stored 'enc:' value";
+const notStoredCiphertext = (value: string) => !value.startsWith("enc:");
+const plainSecret = (minLength: number) =>
+	z
+		.string()
+		.min(minLength)
+		.refine(notStoredCiphertext, STORED_CIPHERTEXT_MESSAGE);
+
 const ProxyRegisterSchema = z.object({
 	organizationId: z
 		.string()
@@ -6211,7 +6234,7 @@ const ProxyRegisterSchema = z.object({
 		.url()
 		.transform((u) => u.replace(/\/$/, "")),
 	authHeader: z.string().default("Authorization"),
-	authValue: z.string().min(1),
+	authValue: plainSecret(1),
 	adapter: z.enum(PROVIDER_ADAPTER_IDS).default("generic-json"),
 	promptFields: z.array(z.string()).optional(),
 	blockOnFlag: z.boolean().default(true),
@@ -6270,32 +6293,36 @@ const ProxyRegisterSchema = z.object({
 					z.object({
 						type: z.literal("splunk-hec"),
 						url: z.string().url(),
-						token: z.string().min(1),
+						token: plainSecret(1),
 						index: z.string().optional(),
 						sourcetype: z.string().optional(),
 					}),
 					z.object({
 						type: z.literal("datadog"),
-						apiKey: z.string().min(1),
+						apiKey: plainSecret(1),
 						site: z.string().optional(),
 						service: z.string().optional(),
 					}),
 					z.object({
 						type: z.literal("s3-batch"),
 						localDir: z.string().optional(),
-						webhookUrl: z.string().url().optional(),
+						webhookUrl: z
+							.string()
+							.url()
+							.refine(notStoredCiphertext, STORED_CIPHERTEXT_MESSAGE)
+							.optional(),
 						prefix: z.string().optional(),
 					}),
 					z.object({
 						type: z.literal("elastic"),
 						url: z.string().url(),
-						apiKey: z.string().min(1),
+						apiKey: plainSecret(1),
 						index: z.string().optional(),
 					}),
 					z.object({
 						type: z.literal("azure-monitor"),
 						workspaceId: z.string().min(1),
-						sharedKey: z.string().min(1),
+						sharedKey: plainSecret(1),
 						logType: z.string().optional(),
 					}),
 				]),
@@ -6307,7 +6334,7 @@ const ProxyRegisterSchema = z.object({
 	secureMode: z
 		.object({
 			enabled: z.boolean().default(false),
-			secret: z.string().min(16).optional(),
+			secret: plainSecret(16).optional(),
 			requiredForClient: z.boolean().default(true),
 		})
 		.optional(),
