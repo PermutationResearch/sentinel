@@ -63,8 +63,34 @@ if (useStandIn) {
 	defaults.FREE_CHAT_UPSTREAM_API_KEY = "stand-in";
 	defaults.FREE_CHAT_MODEL = "stand-in/not-a-model";
 }
+// Without SearXNG or a Brave key, web search goes to a local stand-in shaped
+// like SearXNG that returns clearly labelled example results, so the search
+// mode can be tried.
+const searchStandInPort = port + 2;
+const useSearchStandIn =
+	!process.env.SEARXNG_URL && !process.env.BRAVE_SEARCH_API_KEY;
+if (useSearchStandIn)
+	defaults.SEARXNG_URL = `http://127.0.0.1:${searchStandInPort}`;
 for (const [name, value] of Object.entries(defaults))
 	process.env[name] ??= value;
+
+if (useSearchStandIn) {
+	createServer((request, response) => {
+		const query =
+			new URL(request.url ?? "/", "http://stand-in").searchParams.get("q") ??
+			"";
+		response.writeHead(200, { "content-type": "application/json" });
+		response.end(
+			JSON.stringify({
+				results: [1, 2, 3].map((n) => ({
+					title: `Stand-in result ${n} for “${query}”`,
+					url: `https://example.com/stand-in/${n}`,
+					content: "A local development stand-in, not a real search result.",
+				})),
+			}),
+		);
+	}).listen(searchStandInPort, "127.0.0.1");
+}
 
 if (useStandIn) {
 	createServer((request, response) => {
@@ -75,16 +101,25 @@ if (useStandIn) {
 		request.on("end", () => {
 			let asked = "";
 			let stream = false;
+			let searched = false;
 			try {
 				const body = JSON.parse(raw);
 				asked = String(body.messages?.at(-1)?.content ?? "");
 				stream = body.stream === true;
+				searched = (body.messages ?? []).some(
+					(message: { role?: string; content?: string }) =>
+						message.role === "system" &&
+						String(message.content).includes("web search results"),
+				);
 			} catch {
 				response.writeHead(400).end();
 				return;
 			}
 			const reply = [
 				"This is the local stand-in, not a language model.",
+				...(searched
+					? ["It was given search results, so here are citations [1] and [2]."]
+					: []),
 				`You wrote ${asked.length} characters.`,
 				"Connect a real provider with the three FREE_CHAT settings.",
 				"```\nnpm run chat:dev\n```",

@@ -1,0 +1,17 @@
+# SearXNG for the chat's web search. Only the app reaches it, over the private
+# Docker network; it publishes no port and Caddy does not route to it.
+# Everything not set here keeps SearXNG's defaults.
+use_default_settings: true
+
+server:
+  # The secret comes from SEARXNG_SECRET (deploy/.env).
+  limiter: false
+  public_instance: false
+  image_proxy: false
+
+search:
+  safe_search: 1
+  # The app asks for JSON; a stock SearXNG answers 403 without it.
+  formats:
+    - html
+    - json

@@ -1,7 +1,8 @@
 # Private chat on one server
 
-One Linux server runs everything: Caddy (HTTPS), the chat app, PostgreSQL and
-Valkey (a Redis-compatible store), as four containers. Only Caddy is reachable
+One Linux server runs everything: Caddy (HTTPS), the chat app, PostgreSQL,
+Valkey (a Redis-compatible store) and SearXNG (free web search), as five
+containers. Only Caddy is reachable
 from the internet. It forwards `/chat` and Stripe's `/billing/webhook`. Every
 other path returns 404.
 
@@ -9,7 +10,8 @@ Files here:
 
 | File | What it is |
 | --- | --- |
-| `compose.yaml` | The four containers and their storage |
+| `compose.yaml` | The five containers and their storage |
+| `searxng/settings.yml` | SearXNG's settings: JSON output on, no rate limiter, safe search |
 | `Dockerfile.chat` | The app image: Node only, no Python helpers |
 | `Caddyfile` | HTTPS and the public paths |
 | `postgres-init/10-app-role.sh` | Creates the app's own database role on first start |
@@ -64,6 +66,7 @@ Files here:
 | `STRIPE_SECRET_KEY` | Stripe dashboard, Developers → API keys. |
 | `STRIPE_PRICE_CHAT_PLUS`, `STRIPE_PRICE_CHAT_PRO` | Two monthly prices ($10 and $20) on one product. |
 | `STRIPE_WEBHOOK_SECRET` | Add a webhook endpoint `https://chat.example.com/billing/webhook` with the events `checkout.session.completed`, `customer.subscription.updated` and `customer.subscription.deleted`, then copy its signing secret. |
+| `BRAVE_SEARCH_API_KEY` | Optional. Web search already works through the server's own SearXNG, free. A Brave Search API key adds a paid fallback (about $5 per 1,000 searches) for when SearXNG's upstream engines rate-limit the server or find nothing. Search terms go to SearXNG's engines or Brave, outside the encrypted path. |
 | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | Optional. A Cloudflare Turnstile widget for the chat domain adds a bot check to sign-in. |
 
 Also turn on Stripe's customer portal (Settings → Billing → Customer portal),
@@ -114,6 +117,6 @@ Checked on a development Mac, without a Docker daemon:
 - `gen-secrets.sh` refuses to overwrite and writes owner-only files.
 - The production settings check passes with `SENTINEL_OUTBOX_LOCAL_ARCHIVE`.
 
-Not yet checked: building the image, the first boot of all four containers,
+Not yet checked: building the image, the first boot of all five containers, SearXNG's answers from the server's address,
 Caddy fetching a certificate, and a real Stripe test purchase. Do the checks
 in "First start" step 6 on the server.

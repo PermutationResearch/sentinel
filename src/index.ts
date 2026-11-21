@@ -116,6 +116,8 @@ import {
 import {
 	assertProductionEnv,
 	BASE_URL,
+	BRAVE_SEARCH_API_KEY,
+	BRAVE_SEARCH_ENDPOINT,
 	CHAT_APP_NAME,
 	DEFAULT_INSPECT_TIMEOUT_MS,
 	DEV_MODE,
@@ -150,6 +152,7 @@ import {
 	PRIVATE_MODE,
 	PRIVY_ENABLED,
 	REPUTATION_BACKEND,
+	SEARXNG_URL,
 	TURNSTILE_SITE_KEY,
 	USE_EVM_BACKEND,
 	VEILSTREAM_ENABLED,
@@ -432,6 +435,7 @@ import { createChatLoginRouter } from "./routes/chat-login.js";
 import { createChatPasskeyRouter } from "./routes/chat-passkeys.js";
 import { createChatRelayRouter } from "./routes/chat-relay.js";
 import { createPhalaRelayRouter } from "./routes/chat-relay-phala.js";
+import { createChatSearchRouter } from "./routes/chat-search.js";
 import { createFreeChatRouter } from "./routes/free-chat.js";
 import { runtimeCacheGet, runtimeCacheSet } from "./runtime-cache.js";
 import { buildSecurityManifest } from "./security-manifest.js";
@@ -11692,6 +11696,7 @@ app.get("/chat", (c) =>
 			encrypted: FREE_CHAT_RELAY ? { model: FREE_CHAT_RELAY.model } : undefined,
 			turnstileSiteKey: TURNSTILE_SITE_KEY,
 			passkeyHost: new URL(BASE_URL).hostname,
+			search: Boolean(SEARXNG_URL || BRAVE_SEARCH_API_KEY),
 		}),
 		200,
 		chatPageHeaders,
@@ -11883,6 +11888,30 @@ const chatAllowance = createChatAllowance({
 			FREE_CHAT_PROMPTS,
 		),
 });
+
+// Web search for the private chat: its own allowance, the size of the
+// account's daily prompts, so searching cannot be used up by chatting or the
+// other way round.
+const chatSearchAllowance = createChatAllowance({
+	name: "chatsearch",
+	limit: FREE_CHAT_PROMPTS,
+	windowMs: FREE_CHAT_WINDOW_MS,
+	limitFor: async (userId) =>
+		chatPromptsPerDay(
+			(await getUserByIdAuthoritative(userId))?.plan,
+			FREE_CHAT_PROMPTS,
+		),
+});
+app.use("/chat/search", chatAccount);
+app.route(
+	"/chat",
+	createChatSearchRouter({
+		searxngUrl: SEARXNG_URL,
+		braveApiKey: BRAVE_SEARCH_API_KEY,
+		braveEndpoint: BRAVE_SEARCH_ENDPOINT,
+		allowance: chatSearchAllowance,
+	}),
+);
 
 app.use("/chat/billing/*", chatAccount);
 app.route(

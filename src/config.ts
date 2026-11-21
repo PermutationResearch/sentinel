@@ -394,6 +394,20 @@ export const FREE_CHAT_UPSTREAM = FREE_CHAT_RELAY
 	? undefined
 	: freeChatUpstreamFromEnv(process.env);
 /**
+ * The private chat's web search. SEARXNG_URL points at a self-hosted SearXNG
+ * (free, open source) and is asked first; BRAVE_SEARCH_API_KEY adds Brave's
+ * paid API, used when SearXNG fails or finds nothing. With neither, the search
+ * mode is not offered. Searches count against their own daily allowance, the
+ * same size as the account's prompts.
+ */
+export const SEARXNG_URL = process.env.SEARXNG_URL?.trim() || undefined;
+export const BRAVE_SEARCH_API_KEY =
+	process.env.BRAVE_SEARCH_API_KEY?.trim() || undefined;
+/** Where searches go; development points it at a local stand-in. */
+export const BRAVE_SEARCH_ENDPOINT =
+	process.env.BRAVE_SEARCH_ENDPOINT?.trim() ||
+	"https://api.search.brave.com/res/v1/web/search";
+/**
  * Cloudflare Turnstile site key (public). With TURNSTILE_SECRET_KEY, the chat
  * page shows the check and email sign-in requires it.
  */

@@ -8,7 +8,13 @@
  * Chats are kept in this browser's localStorage and nowhere else.
  */
 export function chatClient(): void {
-	type Message = { role: "user" | "assistant"; content: string };
+	type SearchResult = { title: string; url: string; snippet: string };
+	type Message = {
+		role: "user" | "assistant";
+		content: string;
+		/** A reply written from a web search: what was looked up and found. */
+		search?: { query: string; results: SearchResult[] };
+	};
 	type Chat = {
 		id: string;
 		title: string;
@@ -61,6 +67,15 @@ export function chatClient(): void {
 			"M12 17v5",
 			"M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.8a2 2 0 0 0-1.1-1.8l-1.8-.9a2 2 0 0 1-1.1-1.8V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1Z",
 		],
+		check: ["M20 6 9 17l-5-5"],
+		alert: ["M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20", "M12 8v4", "M12 16h.01"],
+		globe: [
+			"M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20",
+			"M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20",
+			"M2 12h20",
+		],
+		chevron: ["m9 18 6-6-6-6"],
+		close: ["M18 6 6 18", "m6 6 12 12"],
 		trash: [
 			"M3 6h18",
 			"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6",
@@ -257,8 +272,48 @@ export function chatClient(): void {
 
 	// ─── Rendering ────────────────────────────────────────────────────────────
 
+	/** A link to a web page, or null for anything that is not one. */
+	function webLink(raw: string): string | null {
+		try {
+			const url = new URL(raw);
+			return url.protocol === "https:" || url.protocol === "http:"
+				? url.toString()
+				: null;
+		} catch {
+			return null;
+		}
+	}
+
+	/** Prose in which [1], [2]… become links to the numbered sources. */
+	function citedProse(text: string, sources: SearchResult[]): HTMLElement {
+		const prose = make("div", "prose");
+		text.split(/\[(\d{1,2})\]/).forEach((part, index) => {
+			if (index % 2 === 0) {
+				if (part) prose.append(document.createTextNode(part));
+				return;
+			}
+			const source = sources[Number(part) - 1];
+			const href = source ? webLink(source.url) : null;
+			if (!source || !href) {
+				prose.append(document.createTextNode(`[${part}]`));
+				return;
+			}
+			const link = make("a", "cite", part);
+			link.href = href;
+			link.target = "_blank";
+			link.rel = "noopener noreferrer";
+			link.title = source.title;
+			prose.append(link);
+		});
+		return prose;
+	}
+
 	/** Plain text with fenced code blocks; nothing is interpreted as HTML. */
-	function renderText(target: HTMLElement, text: string): void {
+	function renderText(
+		target: HTMLElement,
+		text: string,
+		sources: SearchResult[] = [],
+	): void {
 		target.replaceChildren();
 		text.split("```").forEach((part, index) => {
 			if (index % 2 === 1) {
@@ -266,9 +321,118 @@ export function chatClient(): void {
 				const code = newline >= 0 ? part.slice(newline + 1) : part;
 				target.append(make("pre", "code", code.replace(/\n$/, "")));
 			} else if (part.trim()) {
-				target.append(make("div", "prose", part.trim()));
+				target.append(
+					sources.length > 0
+						? citedProse(part.trim(), sources)
+						: make("div", "prose", part.trim()),
+				);
 			}
 		});
+	}
+
+	// Where a search reply is while it works; null once it has finished.
+	type SearchStage = "searching" | "reading" | "writing";
+	let searchProgress: { reply: Message; stage: SearchStage } | null = null;
+	const STAGES: SearchStage[] = ["searching", "reading", "writing"];
+
+	/** The three steps of a search reply, from where it is now. */
+	function searchSteps(message: Message) {
+		const found = message.search?.results.length ?? 0;
+		const at =
+			searchProgress?.reply === message
+				? STAGES.indexOf(searchProgress.stage)
+				: STAGES.length;
+		const status = (step: number) =>
+			step < at ? "done" : step === at ? "running" : "pending";
+		return [
+			{
+				label: at > 0 ? "Searched the web" : "Searching the web",
+				status: status(0),
+				detail: message.search?.query ?? "",
+			},
+			{
+				label:
+					at > 1
+						? `Read ${found} ${found === 1 ? "source" : "sources"}`
+						: "Reading the results",
+				status: status(1),
+				detail: "",
+			},
+			{
+				label: at > 2 ? "Wrote the answer" : "Writing the answer",
+				status: status(2),
+				detail: "",
+			},
+		];
+	}
+
+	function renderSteps(message: Message): HTMLOListElement {
+		const list = make("ol", "steps");
+		for (const step of searchSteps(message)) {
+			const item = make("li", "step");
+			item.dataset.status = step.status;
+			const mark = make("span", "step-icon");
+			if (step.status === "done") mark.append(icon(ICONS.check));
+			const text = make("div", "", step.label);
+			if (step.detail) text.append(make("span", "step-detail", step.detail));
+			item.append(mark, text);
+			list.append(item);
+		}
+		return list;
+	}
+
+	/** A finished search, folded into one row that opens to its steps. */
+	function renderToolCall(message: Message): HTMLElement {
+		const wrap = make("div", "");
+		const found = message.search?.results.length ?? 0;
+		const row = make("button", "tool-call");
+		row.type = "button";
+		row.setAttribute("aria-expanded", "false");
+		row.append(
+			icon(ICONS.globe),
+			make("strong", "", "Searched the web"),
+			make("span", "tool-detail", message.search?.query ?? ""),
+			make(
+				"span",
+				"tool-result",
+				`${found} ${found === 1 ? "result" : "results"}`,
+			),
+		);
+		const chevron = icon(ICONS.chevron);
+		chevron.classList.add("chevron");
+		row.append(chevron);
+		const steps = renderSteps(message);
+		steps.hidden = true;
+		row.addEventListener("click", () => {
+			steps.hidden = !steps.hidden;
+			row.setAttribute("aria-expanded", String(!steps.hidden));
+		});
+		wrap.append(row, steps);
+		return wrap;
+	}
+
+	function renderSources(results: SearchResult[]): HTMLElement {
+		const box = make("div", "sources");
+		results.forEach((result, index) => {
+			const href = webLink(result.url);
+			if (!href) return;
+			const link = make("a", "source");
+			link.href = href;
+			link.target = "_blank";
+			link.rel = "noopener noreferrer";
+			link.title = result.title;
+			link.append(
+				make("span", "source-n", String(index + 1)),
+				make("span", "source-title", result.title),
+				make(
+					"span",
+					"source-host",
+					new URL(href).hostname.replace(/^www\./, ""),
+				),
+			);
+			box.append(link);
+		});
+		return box;
 	}
 
 	function renderThread(): void {
@@ -287,10 +451,16 @@ export function chatClient(): void {
 			row.append(
 				make("div", "who", message.role === "user" ? "You" : assistantName),
 			);
+			const working = searchProgress?.reply === message;
+			if (message.search)
+				row.append(working ? renderSteps(message) : renderToolCall(message));
 			const body = make("div", "body");
-			if (message.content) renderText(body, message.content);
-			else body.append(make("span", "typing", "Thinking"));
+			const results = message.search?.results ?? [];
+			if (message.content) renderText(body, message.content, results);
+			else if (!working) body.append(make("span", "typing", "Thinking"));
 			row.append(body);
+			if (message.content && results.length > 0 && !working)
+				row.append(renderSources(results));
 			thread.append(row);
 		}
 		thread.scrollTop = thread.scrollHeight;
@@ -310,11 +480,108 @@ export function chatClient(): void {
 		if (returnFocus && owner.isConnected) owner.focus();
 	}
 
+	// ─── Toasts ───────────────────────────────────────────────────────────────
+
+	type ToastStatus = "loading" | "success" | "error";
+	type ToastOptions = {
+		status: ToastStatus;
+		title: string;
+		body?: string;
+		action?: { label: string; run: () => void };
+	};
+	const toastBox = byId<HTMLDivElement>("toasts");
+
+	/**
+	 * Shows what an action did. A settled toast leaves after five seconds,
+	 * unless the pointer is on it; one that is working stays until updated.
+	 */
+	function toast(first: ToastOptions) {
+		const box = make("div", "toast");
+		box.setAttribute("role", "status");
+		let current = first;
+		let timer = 0;
+		let hovered = false;
+		const dismiss = () => {
+			clearTimeout(timer);
+			box.remove();
+		};
+		const schedule = () => {
+			clearTimeout(timer);
+			if (current.status !== "loading" && !hovered)
+				timer = window.setTimeout(dismiss, 5_000);
+		};
+		const draw = () => {
+			box.dataset.status = current.status;
+			const mark = make("span", "toast-icon");
+			if (current.status === "success") mark.append(icon(ICONS.check));
+			if (current.status === "error") mark.append(icon(ICONS.alert));
+			const text = make("div", "toast-text");
+			text.append(make("strong", "", current.title));
+			if (current.body) text.append(make("span", "", current.body));
+			box.replaceChildren(mark, text);
+			const action = current.action;
+			if (action) {
+				const button = make("button", "toast-action", action.label);
+				button.type = "button";
+				button.addEventListener("click", () => {
+					dismiss();
+					action.run();
+				});
+				box.append(button);
+			}
+			const close = make("button", "toast-close");
+			close.type = "button";
+			close.setAttribute("aria-label", "Dismiss");
+			close.append(icon(ICONS.close));
+			close.addEventListener("click", dismiss);
+			box.append(close);
+		};
+		box.addEventListener("pointerenter", () => {
+			hovered = true;
+			clearTimeout(timer);
+		});
+		box.addEventListener("pointerleave", () => {
+			hovered = false;
+			schedule();
+		});
+		box.addEventListener("keydown", (event) => {
+			if (event.key === "Escape") dismiss();
+		});
+		draw();
+		toastBox.append(box);
+		while (toastBox.children.length > 3) toastBox.firstElementChild?.remove();
+		schedule();
+		return {
+			update(next: ToastOptions) {
+				current = next;
+				draw();
+				schedule();
+			},
+		};
+	}
+
+	/** Deletes at once and offers Undo, which puts the chat back where it was. */
 	function deleteChat(chat: Chat): void {
+		const position = chats.indexOf(chat);
 		chats = chats.filter((other) => other !== chat);
 		if (active === chat) active = null;
 		saveChats();
 		render();
+		const owner = storeKey;
+		toast({
+			status: "success",
+			title: "Chat deleted",
+			body: chat.title,
+			action: {
+				label: "Undo",
+				run: () => {
+					if (storeKey !== owner || chats.includes(chat)) return;
+					chats.splice(Math.min(position, chats.length), 0, chat);
+					saveChats();
+					render();
+				},
+			},
+		});
 	}
 
 	function openMenu(chat: Chat, owner: HTMLButtonElement): void {
@@ -341,14 +608,8 @@ export function chatClient(): void {
 		const remove = item(
 			"Delete",
 			ICONS.trash,
-			(button) => {
-				// Chats live only in this browser, so deleting asks twice.
-				if (button.dataset.armed !== "true") {
-					button.dataset.armed = "true";
-					(button.lastChild as HTMLElement).textContent =
-						"Click again to delete";
-					return;
-				}
+			() => {
+				// Deleting is undone from the toast it leaves.
 				closeMenu();
 				deleteChat(chat);
 			},
@@ -907,16 +1168,44 @@ export function chatClient(): void {
 			chats.unshift(active);
 		}
 		const chat = active;
-		const reply: Message = { role: "assistant", content: "" };
+		const searching = searchOn && searchAvailable;
+		const reply: Message = searching
+			? { role: "assistant", content: "", search: { query: text, results: [] } }
+			: { role: "assistant", content: "" };
 		chat.messages.push({ role: "user", content: text }, reply);
 		streaming = new AbortController();
+		searchProgress = searching ? { reply, stage: "searching" } : null;
 		render();
 		let failure = "";
 		try {
-			// Custom instructions lead every request, as a system message.
+			let searchNote: string | null = null;
+			if (reply.search) {
+				const found = await api(
+					"/chat/search",
+					{ query: text },
+					streaming.signal,
+				);
+				if (!found.ok)
+					throw new Error(
+						await errorText(found, "The web search did not work."),
+					);
+				reply.search.results = (
+					(await found.json()) as { results: SearchResult[] }
+				).results;
+				searchProgress = { reply, stage: "reading" };
+				render();
+				searchNote = searchPrompt(reply.search.results);
+				searchProgress = { reply, stage: "writing" };
+				render();
+			}
+			// Custom instructions lead every request, then any search results,
+			// then the conversation as roles and text only.
 			const messages = [
 				...(instructions ? [{ role: "system", content: instructions }] : []),
-				...chat.messages.slice(0, -1),
+				...(searchNote ? [{ role: "system", content: searchNote }] : []),
+				...chat.messages
+					.slice(0, -1)
+					.map(({ role, content }) => ({ role, content })),
 			];
 			if (encrypted && !secure) await connectSecure();
 			if (encrypted && !secure)
@@ -952,11 +1241,12 @@ export function chatClient(): void {
 			if (encrypted && !streaming.signal.aborted) secure = null;
 			if (!streaming.signal.aborted)
 				failure =
-					encrypted && error instanceof Error
+					(encrypted || reply.search) && error instanceof Error
 						? error.message
 						: "The connection was lost. Try again.";
 		}
 		streaming = null;
+		searchProgress = null;
 		if (!reply.content) {
 			// Nothing came back: take the unanswered turn out and hand the text back.
 			chat.messages.splice(-2, 2);
@@ -974,6 +1264,38 @@ export function chatClient(): void {
 		void refreshAllowance();
 	}
 
+	/** Tells the model to answer from the results and cite them by number. */
+	function searchPrompt(results: SearchResult[]): string {
+		if (results.length === 0)
+			return "A web search for the user's last message found nothing. Say so, then answer from what you know and say that it does not come from the search.";
+		const list = results
+			.map(
+				(result, index) =>
+					`[${index + 1}] ${result.title}\n${result.url}\n${result.snippet}`,
+			)
+			.join("\n\n");
+		return `Answer the user's last message using these web search results. Cite them inline by number, like [1] or [2][3], right after the facts they support. If they do not answer the question, say so.\n\n${list}`;
+	}
+
+	// Search mode: the next messages are answered from a web search.
+	const searchAvailable = app.dataset.search === "true";
+	const searchChip = byId<HTMLButtonElement>("search-mode");
+	let searchOn = false;
+	searchChip.hidden = !searchAvailable;
+
+	function setSearch(on: boolean): void {
+		searchOn = on && searchAvailable;
+		searchChip.setAttribute("aria-pressed", String(searchOn));
+		byId<HTMLElement>("strip-mode").hidden = !searchOn;
+		const card = promptBox.closest<HTMLElement>(".composer-card");
+		if (card) card.dataset.mode = searchOn ? "search" : "chat";
+		promptBox.placeholder = searchOn ? "Look something up…" : "Ask anything…";
+	}
+	searchChip.addEventListener("click", () => {
+		setSearch(!searchOn);
+		promptBox.focus();
+	});
+
 	byId<HTMLFormElement>("composer").addEventListener("submit", (event) => {
 		event.preventDefault();
 		if (streaming) {
@@ -988,6 +1310,12 @@ export function chatClient(): void {
 	});
 
 	promptBox.addEventListener("keydown", (event) => {
+		// "/" in an empty box turns search mode on or off.
+		if (event.key === "/" && searchAvailable && promptBox.value === "") {
+			event.preventDefault();
+			setSearch(!searchOn);
+			return;
+		}
 		if (event.key !== "Enter" || event.isComposing) return;
 		// Settings → General decides whether Enter alone sends.
 		const sends = enterSends ? !event.shiftKey : event.metaKey || event.ctrlKey;
@@ -1011,12 +1339,28 @@ export function chatClient(): void {
 			clearButton.textContent = "Click again to delete";
 			return;
 		}
+		const removed = chats;
+		const owner = storeKey;
 		chats = [];
 		active = null;
 		saveChats();
 		clearButton.dataset.armed = "false";
 		clearButton.textContent = "Delete all";
 		render();
+		toast({
+			status: "success",
+			title: `${removed.length} ${removed.length === 1 ? "chat" : "chats"} deleted`,
+			body: "From this browser",
+			action: {
+				label: "Undo",
+				run: () => {
+					if (storeKey !== owner) return;
+					chats = [...removed, ...chats];
+					saveChats();
+					render();
+				},
+			},
+		});
 	});
 
 	// ─── Account ──────────────────────────────────────────────────────────────
@@ -1129,6 +1473,7 @@ export function chatClient(): void {
 		streaming?.abort();
 		await api("/chat/session/logout", {});
 		if (settings.open) settings.close();
+		toastBox.replaceChildren();
 		passkeyOffer.hidden = true;
 		allowance = null;
 		storeKey = "";
@@ -1427,6 +1772,11 @@ export function chatClient(): void {
 		link.download = `chats-${new Date().toISOString().slice(0, 10)}.json`;
 		link.click();
 		setTimeout(() => URL.revokeObjectURL(link.href), 1_000);
+		toast({
+			status: "success",
+			title: "Chats downloaded",
+			body: link.download,
+		});
 	});
 
 	// ─── Passkeys ─────────────────────────────────────────────────────────────
@@ -1606,6 +1956,11 @@ export function chatClient(): void {
 						credentialId: passkey.id,
 					})
 					.catch(() => undefined);
+				toast({
+					status: "success",
+					title: "Passkey removed",
+					body: "Delete it from your password manager too.",
+				});
 				void refreshPasskeys();
 			});
 			item.append(text, remove);
@@ -1613,17 +1968,37 @@ export function chatClient(): void {
 		}
 	}
 
-	byId<HTMLButtonElement>("add-passkey").addEventListener("click", async () => {
-		const button = byId<HTMLButtonElement>("add-passkey");
+	/** Saves a passkey, telling the person how it went in a toast. */
+	async function savePasskey(button: HTMLButtonElement): Promise<void> {
 		passkeyError.textContent = "";
 		button.disabled = true;
+		const progress = toast({
+			status: "loading",
+			title: "Saving passkey",
+			body: "Follow your password manager's prompt",
+		});
 		const failure = await createPasskey();
 		button.disabled = false;
-		if (failure) passkeyError.textContent = failure;
-		else {
-			passkeyOffer.hidden = true;
-			void refreshPasskeys();
+		if (failure) {
+			progress.update({
+				status: "error",
+				title: "Passkey not saved",
+				body: failure,
+				action: { label: "Retry", run: () => void savePasskey(button) },
+			});
+			return;
 		}
+		progress.update({
+			status: "success",
+			title: "Passkey saved",
+			body: "Next time, choose Sign in with a passkey",
+		});
+		passkeyOffer.hidden = true;
+		void refreshPasskeys();
+	}
+
+	byId<HTMLButtonElement>("add-passkey").addEventListener("click", () => {
+		void savePasskey(byId<HTMLButtonElement>("add-passkey"));
 	});
 
 	/**
@@ -1632,7 +2007,6 @@ export function chatClient(): void {
 	 */
 	async function offerPasskey(): Promise<void> {
 		passkeyOffer.hidden = true;
-		byId<HTMLElement>("offer-error").textContent = "";
 		if (!passkeysWork || readPref(`${OFFER_PREF}:${accountKey}`) === "declined")
 			return;
 		const response = await api("/chat/passkeys");
@@ -1641,17 +2015,9 @@ export function chatClient(): void {
 		passkeyOffer.hidden = passkeys.length > 0;
 	}
 
-	byId<HTMLButtonElement>("offer-accept").addEventListener(
-		"click",
-		async () => {
-			const button = byId<HTMLButtonElement>("offer-accept");
-			button.disabled = true;
-			const failure = await createPasskey();
-			button.disabled = false;
-			if (failure) byId<HTMLElement>("offer-error").textContent = failure;
-			else passkeyOffer.hidden = true;
-		},
-	);
+	byId<HTMLButtonElement>("offer-accept").addEventListener("click", () => {
+		void savePasskey(byId<HTMLButtonElement>("offer-accept"));
+	});
 	byId<HTMLButtonElement>("offer-dismiss").addEventListener("click", () => {
 		writePref(`${OFFER_PREF}:${accountKey}`, "declined");
 		passkeyOffer.hidden = true;

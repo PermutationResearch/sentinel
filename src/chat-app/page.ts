@@ -36,6 +36,8 @@ export function chatAppHtml(options: {
 	turnstileSiteKey?: string;
 	/** The host name passkeys are tied to; the page offers them only there. */
 	passkeyHost?: string;
+	/** Whether this server can search the web for the chat. */
+	search?: boolean;
 }): string {
 	const name = escapeHtml(options.name);
 	const { encrypted, turnstileSiteKey } = options;
@@ -61,7 +63,7 @@ export function chatAppHtml(options: {
 <link rel="stylesheet" href="/chat/app.css">
 </head>
 <body>
-<div class="app" id="app" data-state="loading" data-name="${name}" data-encrypted="${encrypted ? "true" : "false"}" data-model="${escapeHtml(encrypted?.model ?? "")}" data-passkey-host="${escapeHtml(options.passkeyHost ?? "")}">
+<div class="app" id="app" data-state="loading" data-name="${name}" data-encrypted="${encrypted ? "true" : "false"}" data-model="${escapeHtml(encrypted?.model ?? "")}" data-passkey-host="${escapeHtml(options.passkeyHost ?? "")}" data-search="${options.search ? "true" : "false"}">
 	<aside class="side" id="side" aria-label="Chats">
 		<div class="side-resize" id="side-resize" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" aria-valuemin="220" aria-valuemax="400" tabindex="0" title="Drag to resize. Drag left to hide."></div>
 		<div class="side-head">
@@ -137,7 +139,6 @@ export function chatAppHtml(options: {
 					<button class="btn btn-primary" id="offer-accept" type="button">Save a passkey</button>
 					<button class="btn" id="offer-dismiss" type="button">Not now</button>
 				</div>
-				<div class="error offer-error" id="offer-error" role="alert"></div>
 			</div>
 			<div class="thread" id="thread"></div>
 			<div class="dock">
@@ -145,11 +146,15 @@ export function chatAppHtml(options: {
 					<div class="composer-strip">
 						<button class="strip-upsell" id="strip-upsell" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"></path></svg><span id="strip-upsell-text"></span></button>
 						<span class="strip-plan" id="strip-plan"></span>
+						<span class="strip-mode" id="strip-mode" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"></path><path d="M2 12h20"></path></svg><span>Answers with links you can check</span></span>
 						<button class="strip-status" id="strip-status" type="button" title="What was checked"${encrypted ? "" : " hidden"}><span class="dot" aria-hidden="true"></span><span id="strip-status-text">Checking</span></button>
 					</div>
 					<form class="composer" id="composer">
 						<textarea id="prompt" rows="1" placeholder="Ask anything…" aria-label="Message"></textarea>
-						<button class="send-btn" id="send" type="submit" aria-label="Send" data-state="send"><svg class="send-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7"></path><path d="M12 19V5"></path></svg><svg class="stop-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"></rect></svg></button>
+						<div class="composer-tools">
+							<button class="mode-chip" id="search-mode" type="button" aria-pressed="false" title="Search the web (/)" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"></path><path d="M2 12h20"></path></svg><span>Search the web</span><span class="mode-off" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></span></button>
+							<button class="send-btn" id="send" type="submit" aria-label="Send" data-state="send"><svg class="send-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7"></path><path d="M12 19V5"></path></svg><svg class="stop-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"></rect></svg></button>
+						</div>
 					</form>
 				</div>
 				<div class="suggestions" id="suggestions" aria-label="Suggested prompts"></div>
@@ -263,6 +268,7 @@ export function chatAppHtml(options: {
 		</div>
 	</div>
 </dialog>
+<div class="toasts" id="toasts" aria-live="polite" aria-label="Notifications"></div>
 ${turnstileSiteKey ? '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>\n' : ""}${encrypted ? '<script src="/chat/secure.js" defer></script>\n' : ""}<script src="/chat/app.js" defer></script>
 </body>
 </html>
@@ -678,8 +684,6 @@ button, input, textarea { font: inherit; color: inherit; }
 .offer-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 320px; font-size: 13px; }
 .offer-text span { color: var(--muted); }
 .offer-actions { display: flex; gap: 8px; }
-.offer-error { flex-basis: 100%; min-height: 0; }
-.offer-error:empty { display: none; }
 
 .btn {
 	height: 34px;
@@ -765,8 +769,8 @@ textarea { min-height: 54px; max-height: 240px; padding: 9px 12px; resize: verti
 .strip-status[data-state="failed"] .dot { background: var(--warn); }
 .composer {
 	display: flex;
-	align-items: flex-end;
-	gap: 8px;
+	flex-direction: column;
+	gap: 4px;
 	padding: 6px 6px 6px 14px;
 	border: 1px solid var(--line-strong);
 	border-radius: 12px;
@@ -774,7 +778,6 @@ textarea { min-height: 54px; max-height: 240px; padding: 9px 12px; resize: verti
 }
 .composer:focus-within { border-color: var(--muted); }
 .composer textarea {
-	flex: 1;
 	min-height: 32px;
 	max-height: 200px;
 	padding: 6px 0;
@@ -785,6 +788,131 @@ textarea { min-height: 54px; max-height: 240px; padding: 9px 12px; resize: verti
 	line-height: 1.45;
 }
 .composer textarea:focus { outline: none; }
+.composer-tools { display: flex; align-items: center; gap: 8px; margin-left: -8px; }
+.composer-tools .send-btn { margin-left: auto; }
+/* Search mode: a chip in the toolbar; on, it says what answers will carry. */
+.mode-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	height: 30px;
+	padding: 0 10px;
+	border: 1px solid var(--line);
+	border-radius: 999px;
+	background: none;
+	color: var(--muted);
+	font-size: 12px;
+	cursor: pointer;
+}
+.mode-chip svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.mode-chip:hover { color: var(--fg); border-color: var(--line-strong); }
+.mode-chip[aria-pressed="true"] { border-color: #3b82f6; color: var(--fg); background: rgba(59, 130, 246, 0.1); }
+.mode-chip[aria-pressed="true"] > svg { color: #3b82f6; }
+.mode-off { display: none; margin-right: -4px; color: var(--muted); }
+.mode-chip[aria-pressed="true"] .mode-off { display: inline-flex; }
+.strip-mode { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.strip-mode svg { width: 14px; height: 14px; flex: none; fill: none; stroke: #3b82f6; stroke-width: 1.7; }
+.composer-card[data-mode="search"] :is(.strip-upsell, .strip-plan) { display: none; }
+
+/* A search answer: its steps while it works, then one folded tool-call row,
+   the answer with numbered citations, and the sources it used. */
+.steps { display: flex; flex-direction: column; gap: 6px; margin: 0 0 10px; padding: 0; list-style: none; }
+.step { display: flex; align-items: flex-start; gap: 10px; font-size: 13px; color: var(--muted); }
+.step-icon { flex: none; display: grid; place-items: center; width: 16px; height: 16px; margin-top: 2px; }
+.step-icon svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.step[data-status="pending"] .step-icon::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--line-strong); }
+.step[data-status="running"] .step-icon::before { content: ""; width: 12px; height: 12px; border: 2px solid var(--line-strong); border-top-color: var(--fg); border-radius: 50%; animation: spin 0.8s linear infinite; }
+.step[data-status="running"] { color: var(--fg); }
+.step[data-status="done"] .step-icon { color: #3fb950; }
+.step-detail { display: block; margin-top: 2px; font: 12px/1.4 var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.tool-call {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	max-width: 100%;
+	height: 30px;
+	margin-bottom: 10px;
+	padding: 0 10px;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	background: var(--panel);
+	color: var(--muted);
+	font-size: 12px;
+	cursor: pointer;
+}
+.tool-call svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.tool-call > svg:first-child { color: #3b82f6; }
+.tool-call strong { color: var(--fg); font-weight: 500; white-space: nowrap; }
+.tool-call .tool-detail { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); }
+.tool-call .tool-result { white-space: nowrap; }
+.tool-call .chevron { transition: transform 0.15s; }
+.tool-call[aria-expanded="true"] .chevron { transform: rotate(90deg); }
+.tool-call:hover { border-color: var(--line-strong); color: var(--fg); }
+.cite {
+	display: inline-block;
+	margin: 0 1px;
+	padding: 0 4px;
+	border-radius: 4px;
+	background: var(--line);
+	color: var(--fg);
+	font: 500 10px/1.6 var(--mono);
+	vertical-align: 2px;
+	text-decoration: none;
+}
+.cite:hover { background: var(--line-strong); }
+.sources { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.source {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	max-width: 260px;
+	padding: 4px 8px;
+	border: 1px solid var(--line);
+	border-radius: 6px;
+	color: var(--fg);
+	font-size: 12px;
+	text-decoration: none;
+}
+.source:hover { border-color: var(--line-strong); }
+.source-n { flex: none; font: 500 11px var(--mono); color: var(--muted); }
+.source-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.source-host { flex: none; color: var(--muted); }
+
+/* Toasts: what an action did, with Undo or Retry where it makes sense. */
+.toasts { position: fixed; top: 16px; right: 16px; z-index: 60; display: flex; flex-direction: column; gap: 8px; width: min(340px, calc(100vw - 32px)); pointer-events: none; }
+.toast {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-height: 52px;
+	padding: 8px 8px 8px 12px;
+	border: 1px solid var(--menu-line);
+	border-radius: 12px;
+	background: var(--menu-bg);
+	color: var(--side-fg);
+	box-shadow: var(--menu-shadow);
+	pointer-events: auto;
+	animation: toast-in 0.2s ease-out;
+}
+.toast-icon { flex: none; display: grid; place-items: center; width: 20px; height: 20px; }
+.toast-icon svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.toast[data-status="loading"] .toast-icon::before { content: ""; width: 14px; height: 14px; border: 2px solid var(--line-strong); border-top-color: var(--fg); border-radius: 50%; animation: spin 0.8s linear infinite; }
+.toast[data-status="success"] .toast-icon { color: #3fb950; }
+.toast[data-status="error"] .toast-icon { color: var(--danger); }
+.toast-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.toast-text strong { font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toast-text span { font-size: 12px; color: var(--side-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toast-action { flex: none; height: 28px; padding: 0 12px; border: 1px solid var(--menu-line); border-radius: 999px; background: none; color: inherit; font-size: 12px; font-weight: 500; cursor: pointer; }
+.toast-action:hover { background: var(--menu-hover); }
+.toast-close { flex: none; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--side-muted); cursor: pointer; }
+.toast-close svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.toast-close:hover { background: var(--menu-hover); color: var(--side-fg); }
+@keyframes toast-in { from { opacity: 0; transform: translateY(-6px); } }
+@media (prefers-reduced-motion: reduce) {
+	.toast { animation: none; }
+	.step[data-status="running"] .step-icon::before, .toast[data-status="loading"] .toast-icon::before { animation-duration: 2.4s; }
+}
 .send-btn {
 	flex: none;
 	display: grid;

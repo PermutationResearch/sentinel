@@ -1,4 +1,5 @@
-# One server: HTTPS proxy, the chat app, PostgreSQL and Valkey (Redis-compatible).
+# One server: HTTPS proxy, the chat app, PostgreSQL, Valkey (Redis-compatible)
+# and SearXNG (the chat's free web search).
 # Only the proxy is reachable from the internet; the rest talk on a private network.
 #
 # Settings live in two files beside this one, made by ./gen-secrets.sh:
@@ -42,6 +43,8 @@ services:
       SENTINEL_OUTBOX_LOCAL_ARCHIVE: "true"
       DATABASE_URL: postgresql://sentinel_app:${APP_DB_PASSWORD:?set APP_DB_PASSWORD in deploy/.env}@postgres:5432/sentinel
       REDIS_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD in deploy/.env}@valkey:6379
+      # Web search goes to SearXNG first; BRAVE_SEARCH_API_KEY in app.env adds a fallback.
+      SEARXNG_URL: http://searxng:8080
     volumes:
       - app_data:/app/data
     depends_on:
@@ -49,6 +52,19 @@ services:
         condition: service_healthy
       valkey:
         condition: service_healthy
+      searxng:
+        condition: service_started
+
+  searxng:
+    # Official image. Pin a dated tag from docker.io/searxng/searxng once one
+    # has been tried on the server; latest moves.
+    image: docker.io/searxng/searxng:latest
+    restart: unless-stopped
+    environment:
+      SEARXNG_SECRET: ${SEARXNG_SECRET:?set SEARXNG_SECRET in deploy/.env}
+    volumes:
+      - ./searxng:/etc/searxng
+      - searxng_cache:/var/cache/searxng
 
   postgres:
     image: postgres:17-alpine
@@ -86,3 +102,4 @@ volumes:
   app_data:
   pg_data:
   valkey_data:
+  searxng_cache:

@@ -43,6 +43,7 @@ ACME_EMAIL=$email
 POSTGRES_PASSWORD=$(rand)
 APP_DB_PASSWORD=$(rand)
 REDIS_PASSWORD=$(rand)
+SEARXNG_SECRET=$(rand)
 EOF
 
 cat > app.env <<EOF
@@ -62,6 +63,9 @@ STRIPE_SECRET_KEY=
 STRIPE_WEBHOOK_SECRET=
 STRIPE_PRICE_CHAT_PLUS=
 STRIPE_PRICE_CHAT_PRO=
+# Optional paid fallback for web search (Brave Search API), used when the
+# server's own SearXNG fails or finds nothing. Empty means SearXNG only.
+BRAVE_SEARCH_API_KEY=
 # Optional bot check on sign-in (Cloudflare Turnstile). Leave both empty to skip.
 TURNSTILE_SITE_KEY=
 TURNSTILE_SECRET_KEY=

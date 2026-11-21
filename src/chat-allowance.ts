@@ -31,6 +31,8 @@ export function createChatAllowance(config: {
 	windowMs: number;
 	/** The limit for one account, such as from its plan. Read on every call. */
 	limitFor?: (userId: string) => Promise<number>;
+	/** Names this allowance's counters, so separate allowances count apart. */
+	name?: string;
 }) {
 	const { limit: defaultLimit, windowMs } = config;
 	if (!Number.isSafeInteger(defaultLimit) || defaultLimit <= 0)
@@ -38,11 +40,12 @@ export function createChatAllowance(config: {
 	if (!Number.isSafeInteger(windowMs) || windowMs <= 0)
 		throw new Error("Chat allowance window must be a positive whole number");
 
-	const startKey = (userId: string) => `sentinel:freechat:start:${userId}`;
+	const name = config.name ?? "freechat";
+	const startKey = (userId: string) => `sentinel:${name}:start:${userId}`;
 	// The counter is named after its window, so a new window starts from zero
 	// even if the old counter outlives the old window by a moment.
 	const countKey = (userId: string, start: number) =>
-		`sentinel:freechat:count:${userId}:${start}`;
+		`sentinel:${name}:count:${userId}:${start}`;
 
 	async function limitOf(userId: string): Promise<number> {
 		const limit = config.limitFor
