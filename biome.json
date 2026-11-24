@@ -1,0 +1,11 @@
+{
+	"$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+	"css": { "parser": { "tailwindDirectives": true } },
+	"linter": { "domains": { "react": "none" } },
+	"overrides": [
+		{
+			"includes": ["src/chat-app/ui/**"],
+			"linter": { "domains": { "react": "recommended" } }
+		}
+	]
+}

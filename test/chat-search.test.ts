@@ -232,3 +232,39 @@ test("search needs a signed-in account", async () => {
 	assert.equal((await h.search("condo", false)).status, 401);
 	assert.equal(h.calls.consumed, 0);
 });
+
+test("a backend slower than the configured time limit is given up on", async () => {
+	const app = new Hono<HonoEnv>();
+	app.use("*", async (c, next) => {
+		c.set("user", { id: "ana", email: "ana@example.test" } as User);
+		await next();
+	});
+	app.route(
+		"/chat",
+		createChatSearchRouter({
+			searxngUrl: SEARXNG,
+			braveEndpoint: BRAVE,
+			allowance: {
+				consume: async () => grant(true),
+				refund: async () => {},
+			},
+			timeoutMs: 50,
+			// Answers only when the route stops waiting.
+			fetch: (_input, init) =>
+				new Promise((_resolve, reject) => {
+					init?.signal?.addEventListener("abort", () =>
+						reject(init.signal?.reason),
+					);
+				}),
+		}),
+	);
+	const started = Date.now();
+	const response = await app.request("https://chat.example.test/chat/search", {
+		method: "POST",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify({ query: "slow" }),
+	});
+	const waited = Date.now() - started;
+	assert.equal(response.status, 502, "a search that timed out answers 502");
+	assert.ok(waited < 2_000, `gave up after ${waited} ms, not the 50 ms limit`);
+});

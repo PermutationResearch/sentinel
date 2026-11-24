@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -27,15 +27,44 @@ test("the page carries no inline code and loads nothing from elsewhere", () => {
 	assert.doesNotMatch(html, /<style\b|\sstyle=|\son[a-z]+=/i);
 	assert.doesNotMatch(html, /https?:\/\//, "no outside addresses in the page");
 
+	// The script is the bundled React app: it must stand alone and be valid script.
 	const script = chatAppScript();
-	// It is served as text: it must stand alone and be valid script.
 	assert.doesNotMatch(script, /^\s*import\s/m);
 	assert.doesNotThrow(() => new Function(script));
-	assert.doesNotMatch(script, /innerHTML|outerHTML|insertAdjacentHTML|eval\(/);
-	assert.doesNotMatch(
-		script,
-		/https?:\/\//,
-		"the script calls this origin only",
+});
+
+test("the app's own code never turns text into HTML or calls another address", () => {
+	// React's internals mention both (error links, its HTML path), so the rule
+	// applies to the code written for this page, comments aside.
+	const files = readdirSync("src/chat-app/ui", {
+		recursive: true,
+		encoding: "utf8",
+	}).filter((file) => /\.tsx?$/.test(file));
+	assert.ok(
+		files.length > 10,
+		`the app's source is found (${files.length} files)`,
+	);
+	for (const file of files) {
+		const code = readFileSync(join("src/chat-app/ui", file), "utf8")
+			.replace(/\/\*[\s\S]*?\*\//g, "")
+			.replace(/^\s*\/\/.*$/gm, "");
+		assert.doesNotMatch(
+			code,
+			/innerHTML|outerHTML|insertAdjacentHTML|dangerouslySetInnerHTML|\beval\(|new Function/,
+			`${file} sets no HTML from text`,
+		);
+		assert.doesNotMatch(code, /https?:\/\//, `${file} calls this origin only`);
+	}
+});
+
+test("the committed app bundle matches its source", {
+	timeout: 120_000,
+}, async () => {
+	const { buildChatUiModule } = await import("../scripts/build-chat-ui.js");
+	assert.equal(
+		await buildChatUiModule(),
+		readFileSync("src/chat-app/ui-bundle.generated.ts", "utf8"),
+		"run: npx tsx scripts/build-chat-ui.ts",
 	);
 });
 

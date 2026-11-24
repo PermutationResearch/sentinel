@@ -32,6 +32,8 @@ export type ChatSearchDeps = {
 	allowance: Pick<ChatAllowanceStore, "consume" | "refund">;
 	fetch?: typeof fetch;
 	maxResults?: number;
+	/** How long one backend may take before the search gives up on it. */
+	timeoutMs?: number;
 };
 
 const MAX_QUERY = 400;
@@ -98,6 +100,7 @@ function readResults(
 export function createChatSearchRouter(deps: ChatSearchDeps): Hono<HonoEnv> {
 	const doFetch = deps.fetch ?? fetch;
 	const max = deps.maxResults ?? 5;
+	const timeoutMs = deps.timeoutMs ?? TIMEOUT_MS;
 	const router = new Hono<HonoEnv>();
 
 	/** SearXNG's JSON API: `results[]` with title, url and content. */
@@ -108,7 +111,7 @@ export function createChatSearchRouter(deps: ChatSearchDeps): Hono<HonoEnv> {
 		url.searchParams.set("safesearch", "1");
 		const response = await doFetch(url, {
 			headers: { accept: "application/json" },
-			signal: AbortSignal.timeout(TIMEOUT_MS),
+			signal: AbortSignal.timeout(timeoutMs),
 		});
 		if (!response.ok) throw new Error(`SearXNG answered ${response.status}`);
 		const body = (await response.json()) as { results?: unknown } | null;
@@ -123,7 +126,7 @@ export function createChatSearchRouter(deps: ChatSearchDeps): Hono<HonoEnv> {
 		url.searchParams.set("safesearch", "moderate");
 		const response = await doFetch(url, {
 			headers: { accept: "application/json", "x-subscription-token": key },
-			signal: AbortSignal.timeout(TIMEOUT_MS),
+			signal: AbortSignal.timeout(timeoutMs),
 		});
 		if (!response.ok) throw new Error(`Brave answered ${response.status}`);
 		const body = (await response.json()) as {

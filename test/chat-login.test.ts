@@ -266,21 +266,23 @@ test("without an email sender, sign-in is unavailable unless in development", as
 test("the page shows the bot check, and allows its host, only when it is set up", () => {
 	const base = { name: "Chat", prompts: 10, windowMs: 86_400_000 };
 	const plain = chatAppHtml(base);
-	assert.doesNotMatch(plain, /cf-turnstile|challenges\.cloudflare\.com/);
-	assert.match(plain, /id="email-form"/);
+	assert.doesNotMatch(plain, /challenges\.cloudflare\.com/);
+	assert.match(
+		plain,
+		/data-turnstile-site-key=""/,
+		"the app is told there is no bot check",
+	);
 	assert.doesNotMatch(
 		plain,
 		/id="signup-form"|id="reveal"/,
 		"no key handed out at sign-up",
 	);
 	const checked = chatAppHtml({ ...base, turnstileSiteKey: 'site"key' });
+	// The app draws the check itself once it has mounted, so the script loads in explicit mode.
+	assert.match(checked, /data-turnstile-site-key="site&quot;key"/);
 	assert.match(
 		checked,
-		/<div class="cf-turnstile" data-sitekey="site&quot;key"/,
-	);
-	assert.match(
-		checked,
-		/<script src="https:\/\/challenges\.cloudflare\.com\/turnstile\/v0\/api\.js" async defer><\/script>/,
+		/<script src="https:\/\/challenges\.cloudflare\.com\/turnstile\/v0\/api\.js\?render=explicit" async defer><\/script>/,
 	);
 });
 
@@ -336,7 +338,7 @@ test("the application signs a browser in from an emailed link", async () => {
 			/script-src 'self' https:\/\/challenges\.cloudflare\.com;/,
 		);
 		assert.match(policy, /frame-src https:\/\/challenges\.cloudflare\.com;/);
-		assert.match(await page.text(), /data-sitekey="site-key-test"/);
+		assert.match(await page.text(), /data-turnstile-site-key="site-key-test"/);
 
 		const asked = await post("/chat/login", { email: "browser@test.local" });
 		assert.equal(asked.status, 200, await asked.clone().text());

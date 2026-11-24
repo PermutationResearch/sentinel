@@ -403,6 +403,18 @@ export const FREE_CHAT_UPSTREAM = FREE_CHAT_RELAY
 export const SEARXNG_URL = process.env.SEARXNG_URL?.trim() || undefined;
 export const BRAVE_SEARCH_API_KEY =
 	process.env.BRAVE_SEARCH_API_KEY?.trim() || undefined;
+/**
+ * How long, in milliseconds, each search backend may take; unset means the
+ * route's own default. Development raises it for its slower stand-in.
+ */
+export const CHAT_SEARCH_TIMEOUT_MS = (() => {
+	const raw = process.env.CHAT_SEARCH_TIMEOUT_MS?.trim();
+	if (!raw) return undefined;
+	const value = Number(raw);
+	if (!Number.isInteger(value) || value <= 0)
+		throw new Error("CHAT_SEARCH_TIMEOUT_MS must be a positive whole number");
+	return value;
+})();
 /** Where searches go; development points it at a local stand-in. */
 export const BRAVE_SEARCH_ENDPOINT =
 	process.env.BRAVE_SEARCH_ENDPOINT?.trim() ||

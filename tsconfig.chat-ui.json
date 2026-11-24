@@ -1,0 +1,14 @@
+{
+	"extends": "./tsconfig.json",
+	"compilerOptions": {
+		"module": "ESNext",
+		"moduleResolution": "Bundler",
+		"jsx": "react-jsx",
+		"lib": ["ES2022", "DOM", "DOM.Iterable"],
+		"types": [],
+		"noEmit": true,
+		"paths": { "@/*": ["./src/chat-app/ui/*"] }
+	},
+	"include": ["src/chat-app/ui/**/*.ts", "src/chat-app/ui/**/*.tsx"],
+	"exclude": []
+}

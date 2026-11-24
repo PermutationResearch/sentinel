@@ -1,0 +1,215 @@
+/* The chat page's styles: Tailwind, scanning only this folder, plus the palette as tokens. */
+@import "tailwindcss" source(none);
+@source "./";
+
+/* Dark when the page's theme is Dark, or System on a dark OS (Settings → General). */
+@custom-variant dark {
+	&:where([data-theme="dark"], [data-theme="dark"] *) {
+		@slot;
+	}
+	@media (prefers-color-scheme: dark) {
+		&:where(
+				:root:not([data-theme="light"]),
+				:root:not([data-theme="light"]) *
+			) {
+			@slot;
+		}
+	}
+}
+
+:root {
+	color-scheme: light dark;
+	--bg: #ffffff;
+	--panel: #fafafa;
+	--fg: #0a0a0a;
+	--muted: #6b6b6b;
+	--line: #e5e5e5;
+	--line-strong: #c9c9c9;
+	--field: #ffffff;
+	--invert-bg: #0a0a0a;
+	--invert-fg: #ffffff;
+	--warn: #b42318;
+	--side-bg: #efefee;
+	--side-line: #d7d7d5;
+	--side-fg: #1f1f1f;
+	--side-item: #2e2e2e;
+	--side-icon: #777777;
+	--side-muted: #666666;
+	--side-hover: rgba(0, 0, 0, 0.043);
+	--side-active: rgba(0, 0, 0, 0.075);
+	--menu-bg: #ffffff;
+	--menu-line: rgba(0, 0, 0, 0.12);
+	--menu-hover: rgba(0, 0, 0, 0.055);
+	--danger: #b3261e;
+	--danger-hover: rgba(179, 38, 30, 0.08);
+	--chip: #f0f0f0;
+	--chip-hover: #e6e6e6;
+	--bubble: #ececec;
+}
+:root[data-theme="light"] {
+	color-scheme: light;
+}
+:root[data-theme="dark"] {
+	color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme="light"]) {
+		--bg: #0a0a0a;
+		--panel: #111111;
+		--fg: #ededed;
+		--muted: #8f8f8f;
+		--line: #242424;
+		--line-strong: #3a3a3a;
+		--field: #0f0f0f;
+		--invert-bg: #ededed;
+		--invert-fg: #0a0a0a;
+		--warn: #ff6b5e;
+		--side-bg: #121315;
+		--side-line: #303237;
+		--side-fg: #e8e9eb;
+		--side-item: #cfcad0;
+		--side-icon: #827d84;
+		--side-muted: #a1a5ad;
+		--side-hover: rgba(255, 255, 255, 0.05);
+		--side-active: rgba(255, 255, 255, 0.086);
+		--menu-bg: #232124;
+		--menu-line: rgba(255, 255, 255, 0.1);
+		--menu-hover: rgba(255, 255, 255, 0.075);
+		--danger: #f2958e;
+		--danger-hover: rgba(240, 110, 100, 0.14);
+		--chip: #262626;
+		--chip-hover: #303030;
+		--bubble: #383838;
+	}
+}
+:root[data-theme="dark"] {
+	--bg: #0a0a0a;
+	--panel: #111111;
+	--fg: #ededed;
+	--muted: #8f8f8f;
+	--line: #242424;
+	--line-strong: #3a3a3a;
+	--field: #0f0f0f;
+	--invert-bg: #ededed;
+	--invert-fg: #0a0a0a;
+	--warn: #ff6b5e;
+	--side-bg: #121315;
+	--side-line: #303237;
+	--side-fg: #e8e9eb;
+	--side-item: #cfcad0;
+	--side-icon: #827d84;
+	--side-muted: #a1a5ad;
+	--side-hover: rgba(255, 255, 255, 0.05);
+	--side-active: rgba(255, 255, 255, 0.086);
+	--menu-bg: #232124;
+	--menu-line: rgba(255, 255, 255, 0.1);
+	--menu-hover: rgba(255, 255, 255, 0.075);
+	--danger: #f2958e;
+	--danger-hover: rgba(240, 110, 100, 0.14);
+	--chip: #262626;
+	--chip-hover: #303030;
+	--bubble: #383838;
+}
+
+@theme inline {
+	--color-bg: var(--bg);
+	--color-panel: var(--panel);
+	--color-fg: var(--fg);
+	--color-muted: var(--chip);
+	--color-muted-foreground: var(--muted);
+	--color-accent: var(--chip-hover);
+	--color-bubble: var(--bubble);
+	--color-foreground: var(--fg);
+	--color-background: var(--bg);
+	--color-card: var(--panel);
+	--color-border: var(--line);
+	--color-ring: var(--muted);
+	--color-line: var(--line);
+	--color-line-strong: var(--line-strong);
+	--color-field: var(--field);
+	--color-invert: var(--invert-bg);
+	--color-on-invert: var(--invert-fg);
+	--color-warn: var(--warn);
+	--color-side: var(--side-bg);
+	--color-side-line: var(--side-line);
+	--color-side-fg: var(--side-fg);
+	--color-side-item: var(--side-item);
+	--color-side-icon: var(--side-icon);
+	--color-side-muted: var(--side-muted);
+	--color-side-hover: var(--side-hover);
+	--color-side-active: var(--side-active);
+	--color-menu: var(--menu-bg);
+	--color-menu-line: var(--menu-line);
+	--color-menu-hover: var(--menu-hover);
+	--color-danger: var(--danger);
+	--color-danger-hover: var(--danger-hover);
+	--font-sans:
+		"Geist", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI",
+		sans-serif;
+	--font-mono:
+		"Geist Mono", ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas,
+		monospace;
+}
+
+html,
+body,
+#app {
+	height: 100%;
+}
+body {
+	margin: 0;
+	background: var(--bg);
+	color: var(--fg);
+	font: 14px / 1.55 var(--font-sans);
+	-webkit-font-smoothing: antialiased;
+}
+/* In the base layer so a component's own focus style (outline-none on the
+   message boxes) wins over this default. */
+@layer base {
+	:focus-visible {
+		outline: 2px solid var(--fg);
+		outline-offset: 2px;
+	}
+}
+
+/* Animations for components/ui/ai-thinking-and-tool-calls.tsx. They live here
+   because the page's content-security policy blocks inline style elements. */
+@keyframes agent-pixel-on {
+	0%,
+	100% {
+		opacity: 0.15;
+		transform: scale(0.9);
+	}
+	50% {
+		opacity: 0.95;
+		transform: scale(1.1);
+	}
+}
+@keyframes agent-fade {
+	from {
+		opacity: 0;
+		transform: translateY(2px);
+	}
+	to {
+		opacity: 1;
+		transform: translateY(0);
+	}
+}
+@keyframes agent-row-in {
+	from {
+		opacity: 0;
+		transform: translateY(4px);
+	}
+	to {
+		opacity: 1;
+		transform: translateY(0);
+	}
+}
+@keyframes agent-shimmer {
+	0% {
+		background-position: 200% 0;
+	}
+	100% {
+		background-position: -200% 0;
+	}
+}

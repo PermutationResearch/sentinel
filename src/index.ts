@@ -100,6 +100,9 @@ import {
 } from "./cache.js";
 import { callerToAgentId } from "./caller-agent-id.js";
 import { createChatAllowance } from "./chat-allowance.js";
+import { blogCss, blogIndexHtml, blogPostHtml } from "./chat-app/blog.js";
+import { BLOG_FONTS, BLOG_POSTS } from "./chat-app/blog-content.generated.js";
+import { localBlogFonts } from "./chat-app/blog-local-fonts.js";
 import { CHAT_APP_CSS, chatAppHtml, chatAppScript } from "./chat-app/page.js";
 import * as phalaBundle from "./chat-app/phala-bundle.generated.js";
 import * as tinfoilBundle from "./chat-app/secure-bundle.generated.js";
@@ -119,6 +122,7 @@ import {
 	BRAVE_SEARCH_API_KEY,
 	BRAVE_SEARCH_ENDPOINT,
 	CHAT_APP_NAME,
+	CHAT_SEARCH_TIMEOUT_MS,
 	DEFAULT_INSPECT_TIMEOUT_MS,
 	DEV_MODE,
 	ERC8004_CHAIN_ID,
@@ -11729,6 +11733,59 @@ app.get("/chat/app.js", (c) =>
 	}),
 );
 
+// The chat's blog (src/chat-app/blog.ts): posts are embedded at build time.
+// Development only: the owner's personal-use Forma files from the dev data folder (blog-local-fonts.ts).
+const LOCAL_BLOG_FONTS = localBlogFonts(
+	DEV_MODE ? process.env.CHAT_BLOG_LOCAL_FONTS?.trim() || null : null,
+);
+const BLOG_STYLES = blogCss(
+	{
+		formaBanner: Boolean(BLOG_FONTS.formaBanner),
+		formaDeck: Boolean(BLOG_FONTS.formaDeck),
+	},
+	LOCAL_BLOG_FONTS.css,
+);
+app.get("/chat/blog", (c) =>
+	c.html(blogIndexHtml(BLOG_POSTS, CHAT_APP_NAME), 200, chatPageHeaders),
+);
+app.get("/chat/blog.css", (c) =>
+	c.body(BLOG_STYLES, 200, {
+		...chatPageHeaders,
+		"content-type": "text/css; charset=utf-8",
+	}),
+);
+app.get("/chat/blog/:slug", (c) => {
+	const post = BLOG_POSTS.find((entry) => entry.slug === c.req.param("slug"));
+	return post
+		? c.html(blogPostHtml(post, CHAT_APP_NAME), 200, chatPageHeaders)
+		: c.notFound();
+});
+const BLOG_FONT_FILES: Record<string, string> = {
+	"geist.woff2": BLOG_FONTS.geist,
+	"geist-mono.woff2": BLOG_FONTS.geistMono,
+	...(BLOG_FONTS.formaBanner
+		? { "forma-banner.woff2": BLOG_FONTS.formaBanner }
+		: {}),
+	...(BLOG_FONTS.formaDeck ? { "forma-deck.woff2": BLOG_FONTS.formaDeck } : {}),
+};
+app.get("/chat/fonts/local/:file", (c) => {
+	const font = LOCAL_BLOG_FONTS.files.get(c.req.param("file"));
+	if (!font) return c.notFound();
+	return c.body(new Uint8Array(font), 200, {
+		"content-type": "font/otf",
+		"cache-control": "no-cache",
+	});
+});
+app.get("/chat/fonts/:file", (c) => {
+	const font = BLOG_FONT_FILES[c.req.param("file")];
+	if (!font) return c.notFound();
+	return c.body(Buffer.from(font, "base64"), 200, {
+		"content-type": "font/woff2",
+		// The file never changes under the same name.
+		"cache-control": "public, max-age=604800",
+	});
+});
+
 app.get("/chat/session", async (c) => {
 	const user = await chatSessionUser(c);
 	return c.json(
@@ -11910,6 +11967,7 @@ app.route(
 		braveApiKey: BRAVE_SEARCH_API_KEY,
 		braveEndpoint: BRAVE_SEARCH_ENDPOINT,
 		allowance: chatSearchAllowance,
+		timeoutMs: CHAT_SEARCH_TIMEOUT_MS,
 	}),
 );
 
