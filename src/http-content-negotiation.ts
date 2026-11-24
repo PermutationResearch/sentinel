@@ -45,6 +45,9 @@ function responseFamily(path: string): "json" | "html" | "text" | "any" {
 		return "any";
 	}
 	if (path === "/dashboard") return "html";
+	// MCP clients probe with GET for an event stream; the gateway answers 405,
+	// which they understand, rather than the 406 a JSON-only route would give.
+	if (path === "/research/mcp") return "any";
 	if (path === "/robots.txt") return "text";
 	if (path === "/billing/success" || path === "/billing/cancel") return "text";
 	if (path === "/billing/webhook") return "any";
