@@ -95,3 +95,27 @@ test("the cutoff applies to the word's first piece", () => {
 	);
 	assert.deepEqual(spans, []);
 });
+
+test("spans stop before a possessive and at letters or digits", () => {
+	const sample = "Ask Lumina Credit's desk, (Acme) or Jones' team; 's";
+	const at = (s: string) =>
+		[sample.indexOf(s), sample.indexOf(s) + s.length] as [number, number];
+	// One unit per predicted span; the model carried each entity over its punctuation.
+	const units = [
+		at("Lumina Credit's"),
+		at("(Acme)"),
+		at("Jones'"),
+		[sample.length - 2, sample.length] as [number, number],
+	];
+	const trimmed = decodeSpans(
+		sample,
+		logits(units.map(() => 5)),
+		units,
+		LABELS,
+		{},
+	);
+	assert.deepEqual(
+		trimmed.map((s) => sample.slice(s.start, s.end)),
+		["Lumina Credit", "Acme", "Jones"],
+	);
+});

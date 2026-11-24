@@ -71,5 +71,17 @@ class WordLevelDecodingTest(unittest.TestCase):
         self.assertEqual(model.decode_entities(TEXT, Encoded(WORD_IDS), weak, ID2LABEL, {"ORG": 0.7}), [])
 
 
+class EdgeTrimTest(unittest.TestCase):
+    def test_spans_stop_before_a_possessive_and_at_letters_or_digits(self):
+        text = "Ask Lumina Credit's desk, (Acme) or Jones' team; 's"
+        found = []
+        for surface in ("Lumina Credit's", "(Acme)", "Jones'"):
+            start = text.index(surface)
+            found.append({"label": "ORG", "start": start, "end": start + len(surface)})
+        found.append({"label": "ORG", "start": len(text) - 2, "end": len(text)})
+        trimmed = [model.trim_entity_edges(text, e) for e in found]
+        self.assertEqual([t["text"] if t else None for t in trimmed], ["Lumina Credit", "Acme", "Jones", None])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -303,9 +303,31 @@ def decode_predictions(
 
     return [
         entity
-        for entity in entities
-        if is_meaningful_semantic_entity(entity)
+        for entity in (trim_entity_edges(text, entity) for entity in entities)
+        if entity is not None and is_meaningful_semantic_entity(entity)
     ]
+
+
+POSSESSIVE_SUFFIX = re.compile(r"(?:['’][sS]|['’])$")
+
+
+def trim_entity_edges(text: str, entity: Entity) -> Optional[Entity]:
+    """Drop a trailing possessive ('s, ’s or a bare apostrophe) and non-alphanumeric edges.
+
+    The model often carries an entity over "'s" ("Lumina Credit's"); reference spans stop at
+    the name. The browser adapter's decodeSpans trims the same way.
+    """
+    start, end = int(entity["start"]), int(entity["end"])
+    suffix = POSSESSIVE_SUFFIX.search(text[start:end])
+    if suffix:
+        end = start + suffix.start()
+    while start < end and not text[start].isalnum():
+        start += 1
+    while end > start and not text[end - 1].isalnum():
+        end -= 1
+    if end <= start:
+        return None
+    return {**entity, "start": start, "end": end, "text": text[start:end]}
 
 
 def decode_entities(

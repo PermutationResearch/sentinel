@@ -305,7 +305,26 @@ export function decodeSpans(text, logits, offsets, labels, thresholds, wordIds) 
 		}
 	}
 	if (active) spans.push(finalizeSpan(active));
-	return spans.filter((span) => text.slice(span.start, span.end).trim().length > 0);
+	return spans
+		.map((span) => trimSpan(text, span))
+		.filter((span) => span !== null && text.slice(span.start, span.end).trim().length > 0);
+}
+
+// Drops a trailing possessive ('s, ’s or a bare apostrophe) and non-alphanumeric edges, as
+// trim_entity_edges does in scripts/veilstream/eval_ner_model.py.
+const POSSESSIVE_SUFFIX = /(?:['’][sS]|['’])$/;
+const LEADING_NON_ALNUM = /^[^\p{L}\p{N}]+/u;
+const TRAILING_NON_ALNUM = /[^\p{L}\p{N}]+$/u;
+
+function trimSpan(text, span) {
+	let { start, end } = span;
+	const suffix = POSSESSIVE_SUFFIX.exec(text.slice(start, end));
+	if (suffix) end = start + suffix.index;
+	const lead = LEADING_NON_ALNUM.exec(text.slice(start, end));
+	if (lead) start += lead[0].length;
+	const trail = TRAILING_NON_ALNUM.exec(text.slice(start, end));
+	if (trail) end -= trail[0].length;
+	return end > start ? { ...span, start, end } : null;
 }
 
 function softmaxConfidence(data, tokenIndex, labelCount, bestIndex) {
