@@ -320,6 +320,13 @@ def training_args_kwargs(args: argparse.Namespace) -> Dict[str, Any]:
     return kwargs
 
 
+def trainer_tokenizer_kwargs(tokenizer: Any) -> Dict[str, Any]:
+    """transformers 5 renamed Trainer's `tokenizer` argument to `processing_class`."""
+    if "processing_class" in inspect.signature(Trainer.__init__).parameters:
+        return {"processing_class": tokenizer}
+    return {"tokenizer": tokenizer}
+
+
 def write_training_report(path: Path, payload: Dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
@@ -396,7 +403,7 @@ def main() -> None:
         args=training_args,
         train_dataset=train_ds,
         eval_dataset=eval_ds,
-        tokenizer=tokenizer,
+        **trainer_tokenizer_kwargs(tokenizer),
         data_collator=DataCollatorForTokenClassification(tokenizer),
         compute_metrics=compute_token_metrics,
         class_weight=weights,

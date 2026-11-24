@@ -26,9 +26,8 @@ def overlaps(start: int, end: int, entity: Dict[str, Any]) -> bool:
     return start < int(entity["end"]) and end > int(entity["start"])
 
 
-def compact_row(row: Dict[str, Any], dropped: Counter[str]) -> Dict[str, Any]:
-    text = str(row["text"])
-    entities = clean_entities_for_semantic_ner(text, row.get("entities", []), dropped)
+def bio_tags(text: str, entities: Iterable[Dict[str, Any]]) -> Tuple[List[str], List[str]]:
+    """Word tokens and BIO model labels for already-cleaned exact-span entities."""
     tokens_with_offsets = tokenize_with_offsets(text)
     tokens = [token for token, _, _ in tokens_with_offsets]
     labels = ["O"] * len(tokens)
@@ -42,6 +41,14 @@ def compact_row(row: Dict[str, Any], dropped: Counter[str]) -> Dict[str, Any]:
                 continue
             labels[index] = f"{'B' if first else 'I'}-{model_label}"
             first = False
+
+    return tokens, labels
+
+
+def compact_row(row: Dict[str, Any], dropped: Counter[str]) -> Dict[str, Any]:
+    text = str(row["text"])
+    entities = clean_entities_for_semantic_ner(text, row.get("entities", []), dropped)
+    tokens, labels = bio_tags(text, entities)
 
     return {
         "id": row.get("id"),
