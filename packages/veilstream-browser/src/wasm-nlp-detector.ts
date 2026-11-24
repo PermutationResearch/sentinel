@@ -24,6 +24,8 @@ export interface WasmNlpModelManifest {
 	tokenizer?: {
 		lowercase?: boolean;
 		maxLength?: number;
+		/** Word pieces shared by neighbouring windows when text is longer than maxLength (default 32). */
+		windowOverlap?: number;
 	};
 	description?: string;
 }

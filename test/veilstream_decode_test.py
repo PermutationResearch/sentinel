@@ -83,5 +83,89 @@ class EdgeTrimTest(unittest.TestCase):
         self.assertEqual([t["text"] if t else None for t in trimmed], ["Lumina Credit", "Acme", "Jones", None])
 
 
+class WindowTest(unittest.TestCase):
+    """Mirrors test/veilstream-windows.test.ts: browser and Python place windows identically."""
+
+    def test_window_starts_cover_the_text_and_end_flush_with_it(self):
+        self.assertEqual(model.window_starts(0, 158, 32), [0])
+        self.assertEqual(model.window_starts(158, 158, 32), [0])
+        self.assertEqual(model.window_starts(159, 158, 32), [0, 1])
+        self.assertEqual(model.window_starts(300, 158, 32), [0, 126, 142])
+        self.assertEqual(model.window_starts(500, 158, 32), [0, 126, 252, 342])
+
+    def test_each_piece_keeps_the_window_where_it_is_farthest_from_a_cut(self):
+        tokenizer = FakeTokenizer(300)
+        session = WindowEchoSession()
+        encoded, logits = model.model_logits(session, {"input_ids", "attention_mask"}, tokenizer, "x", 160)
+        self.assertEqual(logits.shape, (1, 302, 2))
+        # column 1 echoes the input id, so piece i (id i + 1) must sit on row i + 1
+        self.assertEqual(logits[0, 1:-1, 1].tolist(), list(range(1, 301)))
+        window_of = {piece: int(logits[0, piece + 1, 0]) for piece in (100, 140, 150, 299)}
+        self.assertEqual(window_of, {100: 0, 140: 0, 150: 126, 299: 142})
+        self.assertEqual(session.windows, [0, 126, 142])
+        self.assertTrue(all(width == 160 for width in session.widths))
+
+    def test_a_name_after_the_first_window_is_still_found(self):
+        text = "filler " * 300 + "zed filler"
+        tokenizer = FakeTokenizer.for_words(text)
+        zed = text.split().index("zed") + 1
+        session = MarkIdSession(zed)
+        encoded, logits = model.model_logits(session, {"input_ids"}, tokenizer, text, 160)
+        entities = model.decode_entities(text, encoded, logits, ID2LABEL, {})
+        self.assertEqual(spans(entities), [("PERSON", "zed")])
+
+
+class FakeTokenizer:
+    """One piece per word; piece i has id i + 1 so tests can see where each piece landed."""
+
+    def __init__(self, count, offsets=None):
+        self.count = count
+        self.offsets = offsets or [[i, i + 1] for i in range(count)]
+
+    @classmethod
+    def for_words(cls, text):
+        import re
+
+        offsets = [[m.start(), m.end()] for m in re.finditer(r"\S+", text)]
+        return cls(len(offsets), offsets)
+
+    def __call__(self, text, **kwargs):
+        ids = [101] + list(range(1, self.count + 1)) + [102]
+        return WordIdsEncoding(
+            input_ids=np.array([ids]),
+            offset_mapping=np.array([[[0, 0]] + self.offsets + [[0, 0]]]),
+        )
+
+
+class WordIdsEncoding(dict):
+    def word_ids(self, batch_index=0):
+        count = len(self["input_ids"][batch_index])
+        return [None] + list(range(count - 2)) + [None]
+
+
+class WindowEchoSession:
+    """Column 0 = the window's first piece index, column 1 = the token's own id."""
+
+    def __init__(self):
+        self.windows, self.widths = [], []
+
+    def run(self, _outputs, feeds):
+        ids = feeds["input_ids"][0]
+        self.windows.append(int(ids[1]) - 1)
+        self.widths.append(len(ids))
+        return [np.array([[[float(ids[1] - 1), float(i)] for i in ids]])]
+
+
+class MarkIdSession:
+    """B-PER for one token id, O for everything else."""
+
+    def __init__(self, marked):
+        self.marked = marked
+
+    def run(self, _outputs, feeds):
+        ids = feeds["input_ids"][0]
+        return [np.array([[[0, 5, 0, 0, 0, 0, 0] if i == self.marked else [5, 0, 0, 0, 0, 0, 0] for i in ids]], dtype=float)]
+
+
 if __name__ == "__main__":
     unittest.main()

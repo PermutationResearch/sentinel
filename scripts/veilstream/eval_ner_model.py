@@ -344,6 +344,79 @@ def decode_entities(
     )
 
 
+WINDOW_OVERLAP = 32
+
+
+def window_starts(count: int, width: int, overlap: int) -> List[int]:
+    """Start piece of each window of `width` word pieces over `count` pieces."""
+    if count <= width:
+        return [0]
+    stride = max(1, width - overlap)
+    return list(range(0, count - width, stride)) + [count - width]
+
+
+def best_window(index: int, starts: List[int], width: int, count: int) -> int:
+    """The window where piece `index` is farthest from a cut edge.
+
+    The text's own ends are not cuts; ties go to the earlier window.
+    """
+    best, best_distance = 0, -1
+    for k, start in enumerate(starts):
+        if not start <= index < start + width:
+            continue
+        left = index - start if start > 0 else count
+        right = start + width - 1 - index if start + width < count else count
+        distance = min(left, right)
+        if distance > best_distance:
+            best, best_distance = k, distance
+    return best
+
+
+def merge_window_logits(windows: List[np.ndarray], starts: List[int], width: int, count: int) -> np.ndarray:
+    """Logits for [CLS] + all `count` pieces + [SEP]; the special-token rows stay zero.
+
+    windows[k] holds (tokens, labels) logits for [CLS] + the pieces from starts[k] + [SEP].
+    """
+    merged = np.zeros((count + 2, windows[0].shape[-1]), dtype=windows[0].dtype)
+    for index in range(count):
+        k = best_window(index, starts, width, count)
+        merged[index + 1] = windows[k][index - starts[k] + 1]
+    return merged
+
+
+def model_logits(
+    session: Any,
+    input_names: Iterable[str],
+    tokenizer: Any,
+    text: str,
+    max_length: int,
+    overlap: int = WINDOW_OVERLAP,
+) -> Tuple[Any, np.ndarray]:
+    """Encode all of text; return (encoding, logits of shape (1, tokens, labels)).
+
+    Text longer than one window is read in windows of max_length tokens that overlap by
+    `overlap` word pieces, each piece keeping the window where it sits farthest from a cut.
+    The browser adapter's detectInWindows (model-artifacts/ort-token-classification-adapter.js)
+    reads text the same way.
+    """
+    encoded = tokenizer(text, return_tensors="np", return_offsets_mapping=True, verbose=False)
+    ids = encoded["input_ids"][0].astype(np.int64)
+    body = ids[1:-1]
+    width = max_length - 2
+    starts = window_starts(len(body), width, overlap)
+    names = set(input_names)
+    windows = []
+    for start in starts:
+        window = np.concatenate([ids[:1], body[start : start + width], ids[-1:]])[None]
+        feeds = {
+            "input_ids": window,
+            "attention_mask": np.ones_like(window),
+            "token_type_ids": np.zeros_like(window),
+        }
+        windows.append(session.run(None, {name: feeds[name] for name in feeds if name in names})[0][0])
+    return encoded, merge_window_logits(windows, starts, width, len(body))[None]
+
+
 def is_meaningful_semantic_entity(entity: Entity) -> bool:
     label = str(entity.get("label", "")).upper()
     text = str(entity.get("text", "")).strip()
@@ -435,7 +508,10 @@ def main() -> None:
         help="Restrict exact-span scoring to this canonical label. Repeatable.",
     )
     parser.add_argument("--iterations", type=int, default=20)
-    parser.add_argument("--max-length", type=int, default=160)
+    parser.add_argument(
+        "--max-length", type=int, default=160,
+        help="tokens per model window; longer text is read in overlapping windows",
+    )
     parser.add_argument("--min-exact-span-f1", type=float, default=0.0)
     parser.add_argument("--min-exact-span-recall", type=float, default=0.0)
     parser.add_argument("--max-false-positive-entities", type=int, default=-1)
@@ -464,20 +540,8 @@ def main() -> None:
     for _ in range(args.iterations):
         for row in rows:
             text = row["text"]
-            encoded = tokenizer(
-                text,
-                return_tensors="np",
-                return_offsets_mapping=True,
-                truncation=True,
-                max_length=args.max_length,
-            )
-            feeds = {
-                name: encoded[name]
-                for name in input_names
-                if name in encoded and name != "offset_mapping"
-            }
             started = time.perf_counter()
-            logits = session.run(None, feeds)[0]
+            encoded, logits = model_logits(session, input_names, tokenizer, text, args.max_length)
             latencies.append((time.perf_counter() - started) * 1000)
 
             expected = [
@@ -567,6 +631,7 @@ def main() -> None:
         "modelBytes": Path(args.onnx).stat().st_size,
         "iterations": args.iterations,
         "maxLength": args.max_length,
+        "windowOverlap": WINDOW_OVERLAP,
     }
 
     report_path = Path(args.report)

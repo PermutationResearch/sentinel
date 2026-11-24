@@ -21,7 +21,34 @@ export interface NormalizedChar {
 
 export function basicTokenize(text: string, lowercase: boolean): NormalizedChar[][];
 
+/** The first window only: text truncated to maxLength tokens, padded to maxLength. */
 export function encode(text: string, vocab: Map<string, number>, options: EncodeOptions): Encoded;
+
+export interface Logits {
+	dims: number[];
+	data: ArrayLike<number>;
+}
+
+export interface WindowOptions extends EncodeOptions {
+	/** Word pieces shared by neighbouring windows. */
+	windowOverlap: number;
+	labels: string[];
+	thresholds: Record<string, number>;
+}
+
+/** Start piece of each window of `width` pieces over `count` pieces. */
+export function windowStarts(count: number, width: number, overlap: number): number[];
+
+/** Logits for [CLS] + every piece + [SEP]; each piece keeps the window where it is farthest from a cut edge. */
+export function mergeWindowLogits(windows: Logits[], starts: number[], width: number, count: number): Logits;
+
+/** Runs the model over overlapping windows of the whole text and decodes the merged logits. */
+export function detectInWindows(
+	text: string,
+	vocab: Map<string, number>,
+	run: (encoded: Encoded) => Promise<Logits>,
+	options: WindowOptions,
+): Promise<Span[]>;
 
 /** Model labels (array or id->label map) with PER/LOC renamed to PERSON/LOCATION, ordered by id. */
 export function normalizeLabels(labels: string[] | Record<string, string>): string[];
@@ -37,7 +64,7 @@ export interface Span {
 
 export function decodeSpans(
 	text: string,
-	logits: { dims: number[]; data: ArrayLike<number> },
+	logits: Logits,
 	offsets: [number, number][],
 	labels: string[],
 	thresholds: Record<string, number>,

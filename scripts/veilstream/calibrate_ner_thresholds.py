@@ -25,6 +25,7 @@ from eval_ner_model import (
     load_eval,
     load_labels,
     metric_triplet,
+    model_logits,
     normalize_entity,
     span_key,
     token_predictions,
@@ -75,20 +76,8 @@ def cache_predictions(
 
     for row in rows:
         text = row["text"]
-        encoded = tokenizer(
-            text,
-            return_tensors="np",
-            return_offsets_mapping=True,
-            truncation=True,
-            max_length=max_length,
-        )
-        feeds = {
-            name: encoded[name]
-            for name in input_names
-            if name in encoded and name != "offset_mapping"
-        }
         inference_started = time.perf_counter()
-        logits = session.run(None, feeds)[0][0]
+        encoded, logits = model_logits(session, input_names, tokenizer, text, max_length)
         inference_latencies.append((time.perf_counter() - inference_started) * 1000)
         predictions: List[TokenPrediction] = token_predictions(encoded, logits, id2label)
 

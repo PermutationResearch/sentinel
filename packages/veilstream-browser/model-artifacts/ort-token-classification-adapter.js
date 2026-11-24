@@ -1,4 +1,5 @@
 const DEFAULT_MAX_LENGTH = 160;
+const DEFAULT_WINDOW_OVERLAP = 32;
 
 export async function createDetector(manifest) {
 	const ort = await loadOrt(manifest);
@@ -12,27 +13,33 @@ export async function createDetector(manifest) {
 		loadLabels(manifest),
 	]);
 	const inputNames = new Set(session.inputNames || []);
-	const maxLength = manifest.tokenizer?.maxLength || DEFAULT_MAX_LENGTH;
-	const lowercase = manifest.tokenizer?.lowercase !== false;
-	const thresholds = normalizeThresholds(manifest.thresholds || {});
+	const options = {
+		maxLength: manifest.tokenizer?.maxLength || DEFAULT_MAX_LENGTH,
+		windowOverlap: manifest.tokenizer?.windowOverlap ?? DEFAULT_WINDOW_OVERLAP,
+		lowercase: manifest.tokenizer?.lowercase !== false,
+		labels,
+		thresholds: normalizeThresholds(manifest.thresholds || {}),
+	};
+
+	async function run(encoded) {
+		const feeds = {};
+		if (inputNames.has("input_ids")) {
+			feeds.input_ids = tensor(ort, encoded.inputIds, [1, encoded.inputIds.length]);
+		}
+		if (inputNames.has("attention_mask")) {
+			feeds.attention_mask = tensor(ort, encoded.attentionMask, [1, encoded.attentionMask.length]);
+		}
+		if (inputNames.has("token_type_ids")) {
+			feeds.token_type_ids = tensor(ort, encoded.tokenTypeIds, [1, encoded.tokenTypeIds.length]);
+		}
+		const outputs = await session.run(feeds);
+		return outputs.logits || outputs[Object.keys(outputs)[0]];
+	}
 
 	return {
 		name: "onnx-wasm",
-		async detect(text) {
-			const encoded = encode(text, vocab, { maxLength, lowercase });
-			const feeds = {};
-			if (inputNames.has("input_ids")) {
-				feeds.input_ids = tensor(ort, encoded.inputIds, [1, encoded.inputIds.length]);
-			}
-			if (inputNames.has("attention_mask")) {
-				feeds.attention_mask = tensor(ort, encoded.attentionMask, [1, encoded.attentionMask.length]);
-			}
-			if (inputNames.has("token_type_ids")) {
-				feeds.token_type_ids = tensor(ort, encoded.tokenTypeIds, [1, encoded.tokenTypeIds.length]);
-			}
-			const outputs = await session.run(feeds);
-			const logits = outputs.logits || outputs[Object.keys(outputs)[0]];
-			return decodeSpans(text, logits, encoded.offsets, labels, thresholds, encoded.wordIds);
+		detect(text) {
+			return detectInWindows(text, vocab, run, options);
 		},
 		destroy() {
 			session.release?.();
@@ -207,32 +214,34 @@ function wordPiece(chars, vocab) {
 	return pieces;
 }
 
+// The first window only: the tokenizer's view of text truncated to maxLength tokens.
 export function encode(text, vocab, options) {
-	const tokens = ["[CLS]"];
-	const offsets = [[0, 0]];
-	const wordIds = [null];
+	return encodeWindow(encodePieces(text, vocab, options.lowercase), 0, vocab, options.maxLength);
+}
 
-	const words = basicTokenize(text, options.lowercase);
-	words.every((chars, wordIndex) => {
+function encodePieces(text, vocab, lowercase) {
+	const pieces = [];
+	basicTokenize(text, lowercase).forEach((chars, wordId) => {
 		for (const piece of wordPiece(chars, vocab)) {
-			if (tokens.length >= options.maxLength - 1) return false;
-			tokens.push(piece.token);
-			offsets.push([piece.start, piece.end]);
-			wordIds.push(wordIndex);
+			pieces.push({ token: piece.token, start: piece.start, end: piece.end, wordId });
 		}
-		return tokens.length < options.maxLength - 1;
 	});
+	return pieces;
+}
 
-	tokens.push("[SEP]");
-	offsets.push([0, 0]);
-	wordIds.push(null);
+// [CLS] + up to maxLength - 2 pieces from start + [SEP], padded to maxLength.
+function encodeWindow(pieces, start, vocab, maxLength) {
+	const window = pieces.slice(start, start + maxLength - 2);
+	const tokens = ["[CLS]", ...window.map((piece) => piece.token), "[SEP]"];
+	const offsets = [[0, 0], ...window.map((piece) => [piece.start, piece.end]), [0, 0]];
+	const wordIds = [null, ...window.map((piece) => piece.wordId), null];
 
 	const padId = vocab.get("[PAD]") ?? 0;
 	const inputIds = tokens.map((token) => vocab.get(token) ?? vocab.get("[UNK]") ?? 100);
 	const attentionMask = inputIds.map(() => 1);
 	const tokenTypeIds = inputIds.map(() => 0);
 
-	while (inputIds.length < options.maxLength) {
+	while (inputIds.length < maxLength) {
 		inputIds.push(padId);
 		attentionMask.push(0);
 		tokenTypeIds.push(0);
@@ -241,6 +250,66 @@ export function encode(text, vocab, options) {
 	}
 
 	return { inputIds, attentionMask, tokenTypeIds, offsets, wordIds };
+}
+
+// Text longer than one window is read in windows of maxLength tokens that overlap by
+// windowOverlap word pieces. Each piece keeps the logits of the window where it sits
+// farthest from a cut edge, then the whole text is decoded once. model_logits() in
+// scripts/veilstream/eval_ner_model.py reads text the same way.
+export async function detectInWindows(text, vocab, run, options) {
+	const pieces = encodePieces(text, vocab, options.lowercase);
+	const width = options.maxLength - 2;
+	const starts = windowStarts(pieces.length, width, options.windowOverlap);
+	const windows = [];
+	for (const start of starts) {
+		windows.push(await run(encodeWindow(pieces, start, vocab, options.maxLength)));
+	}
+	const logits = mergeWindowLogits(windows, starts, width, pieces.length);
+	const offsets = [[0, 0], ...pieces.map((piece) => [piece.start, piece.end]), [0, 0]];
+	const wordIds = [null, ...pieces.map((piece) => piece.wordId), null];
+	return decodeSpans(text, logits, offsets, options.labels, options.thresholds, wordIds);
+}
+
+export function windowStarts(count, width, overlap) {
+	if (count <= width) return [0];
+	const stride = Math.max(1, width - overlap);
+	const starts = [];
+	for (let start = 0; start + width < count; start += stride) starts.push(start);
+	starts.push(count - width);
+	return starts;
+}
+
+// windows[k] holds logits for [CLS] + pieces starting at starts[k] (+ [SEP] and padding).
+// Returns logits for [CLS] + all count pieces + [SEP]; the special-token rows stay zero.
+export function mergeWindowLogits(windows, starts, width, count) {
+	const labelCount = windows[0].dims[2];
+	const data = new Float32Array((count + 2) * labelCount);
+	for (let index = 0; index < count; index++) {
+		const k = bestWindow(index, starts, width, count);
+		const from = (index - starts[k] + 1) * labelCount;
+		for (let label = 0; label < labelCount; label++) {
+			data[(index + 1) * labelCount + label] = windows[k].data[from + label];
+		}
+	}
+	return { dims: [1, count + 2, labelCount], data };
+}
+
+// The window where piece index is farthest from a cut edge (the text's own ends are not
+// cuts); ties go to the earlier window.
+function bestWindow(index, starts, width, count) {
+	let best = 0;
+	let bestDistance = -1;
+	starts.forEach((start, k) => {
+		if (index < start || index >= start + width) return;
+		const left = start > 0 ? index - start : count;
+		const right = start + width < count ? start + width - 1 - index : count;
+		const distance = Math.min(left, right);
+		if (distance > bestDistance) {
+			best = k;
+			bestDistance = distance;
+		}
+	});
+	return best;
 }
 
 function tensor(ort, values, dims) {
