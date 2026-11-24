@@ -135,6 +135,9 @@ test("structured-pii: street addresses in common formats", () => {
 	assertFinds("Postal: 2 Quinn trail, Apt. 8", [
 		"ADDRESS:2 Quinn trail, Apt. 8",
 	]);
+	assertFinds("Deliver to Dillon Pathway, North Cindychester.", [
+		"ADDRESS:Dillon Pathway, North Cindychester",
+	]);
 });
 
 test("structured-pii: an address does not start on the previous line's phone number", () => {

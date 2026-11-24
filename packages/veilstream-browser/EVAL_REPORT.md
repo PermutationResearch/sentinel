@@ -166,7 +166,7 @@ recall of the `regex` preset (every letter and digit of a value redacted):
 | Label | Values | Before | After |
 |---|---:|---:|---:|
 | `ACCOUNT_NUMBER` | 552 | 0.319 | 0.935 |
-| `ADDRESS` | 853 | 0.301 | 0.784 |
+| `ADDRESS` | 853 | 0.301 | 0.786 |
 | `CREDIT_CARD` | 581 | 0.991 | 0.991 |
 | `DATE` (date of birth) | 1,136 | 1.000 | 1.000 |
 | `EMAIL` | 1,808 | 0.993 | 0.993 |

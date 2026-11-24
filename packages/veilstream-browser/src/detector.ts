@@ -218,7 +218,10 @@ const SUFFIX = String.raw`(?:(?:Road|Rd|Route|Highway|Hwy)\.?[ \t]+\d{1,4}\b|(?:
 const STREET_NAME_WORD = String.raw`(?:[A-Z][A-Za-z0-9'.-]+|[A-Z]{1,3}|\d{1,4}(?:st|nd|rd|th)?)`;
 const DIRECTION = String.raw`(?:[ \t]+(?:N|S|E|W|NE|NW|SE|SW|North|South|East|West)\b)?`;
 const UNIT = String.raw`(?:(?:Apt\.?|Apartment|Suite|Ste\.?|Unit|Flat|Studio|Level|Floor|Fl\.?|Room|Rm\.?|Building|Bldg\.?)\s*#?|#\s*)[A-Za-z0-9-]{1,8}`;
-const PLACE_WORDS = String.raw`[A-Z][A-Za-z'.-]*(?:[ \t]+[A-Z][A-Za-z'.-]*){0,3}`;
+// A dot only inside an abbreviation followed by more of the name ("St. Bethanymouth"), so a
+// sentence's full stop stays out of the span.
+const PLACE_WORD = String.raw`[A-Z][A-Za-z'-]*(?:\.(?=[ \t]+[A-Z]))?`;
+const PLACE_WORDS = String.raw`${PLACE_WORD}(?:[ \t]+${PLACE_WORD}){0,3}`;
 const POSTCODE = String.raw`(?:\d{5}(?:-\d{4})?|[A-Z]\d[A-Z][ -]?\d[A-Z]\d)`;
 const STREET_ADDRESS = new RegExp(
 	// Street names stay on one line: a phone number's last digits are no house number for the next line.
@@ -303,6 +306,14 @@ const PATTERNS: Pattern[] = [
 		label: "ADDRESS",
 		re: new RegExp(
 			String.raw`(?<![\p{L}\p{N}])(?:\p{Lu}[\p{L}'-]+[ \t]+){1,4}(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Lane|gate|gata|vei)(?:,?[ \t]+\d{1,3}[A-Za-z]?(?=[ \t]*(?:[,.;:)\]\n]|$))|,[ \t]*${UNIT}(?![\p{L}\p{N}]))`,
+			"gu",
+		),
+	},
+	{
+		// No house number: a street-only type, then a town. Dillon Pathway, North Cindychester
+		label: "ADDRESS",
+		re: new RegExp(
+			String.raw`(?<![\p{L}\p{N}])(?:\p{Lu}[\p{L}'-]+[ \t]+){1,3}(?:Street|Road|Avenue|Lane|Drive|Boulevard|Close|Crescent|Terrace|Pathway|Wynd)\b,[ \t]*${PLACE_WORDS}`,
 			"gu",
 		),
 	},
