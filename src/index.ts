@@ -12105,6 +12105,8 @@ app.route(
 		tokens: researchDeskTokens,
 		upstream: researchMcpSettings.upstream,
 		lookupPriceMicros: researchMcpSettings.lookupPriceMicros,
+		runPriceMicros: researchMcpSettings.runPriceMicros,
+		runsPerAccount: researchMcpSettings.runsPerAccount,
 		timeoutMs: researchMcpSettings.timeoutMs,
 		maxRequestBytes: 1_048_576,
 		topUpUrl: `${BASE_URL}/research/v1/credits/checkout`,
