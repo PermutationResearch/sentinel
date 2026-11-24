@@ -3,32 +3,281 @@ import type { BrowserPiiSpan, LocalPiiDetector } from "./types.js";
 interface Pattern {
 	label: string;
 	re: RegExp;
+	/** Extra check on the matched value; a match that fails it is dropped. */
+	valid?: (value: string) => boolean;
 }
+
+/** A value announced by a cue word: "Phone: 0268 571418", "SSNs 123-45-6789, 987-65-4321". */
+interface KeyedField {
+	label: string;
+	cue: RegExp;
+	minDigits: number;
+	maxDigits: number;
+	/** Also accept a short clause before the value: "account number for this loan is …". */
+	clause?: boolean;
+}
+
+// Street types: USPS suffix names plus distinctive UK, Australian and Indian ones. Words common
+// in other phrases ("Approach", "Retreat", "Key") stay out: "3 Step Approach" is no address.
+const STREET_SUFFIX = [
+	"Alley",
+	"Alleyway",
+	"Amble",
+	"Annex",
+	"Arcade",
+	"Avenue",
+	"Ave",
+	"Bend",
+	"Bluffs?",
+	"Boulevarde?",
+	"Blvd",
+	"Brae",
+	"Branch",
+	"Bridge",
+	"Broadway",
+	"Brooks?",
+	"Burgs?",
+	"Bypass",
+	"Byway",
+	"Camp",
+	"Canyon",
+	"Cape",
+	"Causeway",
+	"Centre",
+	"Center",
+	"Chase",
+	"Chowk",
+	"Circle",
+	"Cir",
+	"Circuit",
+	"Cliffs?",
+	"Close",
+	"Colonnade",
+	"Commons?",
+	"Concourse",
+	"Corners?",
+	"Corso",
+	"Course",
+	"Courts?",
+	"Courtyard",
+	"Ct",
+	"Cove",
+	"Creek",
+	"Crescent",
+	"Cres",
+	"Crest",
+	"Crossing",
+	"Crossway",
+	"Dale",
+	"Drives?",
+	"Driveway",
+	"Dr",
+	"Entrance",
+	"Esplanade",
+	"Estates?",
+	"Expressway",
+	"Extensions?",
+	"Fairway",
+	"Falls?",
+	"Ferry",
+	"Fields?",
+	"Flats?",
+	"Fords?",
+	"Forest",
+	"Forges?",
+	"Forks?",
+	"Fort",
+	"Freeway",
+	"Gardens?",
+	"Gateway",
+	"Glade",
+	"Glens?",
+	"Grange",
+	"Greens?",
+	"Groves?",
+	"Gully",
+	"Harbou?rs?",
+	"Haven",
+	"Heights",
+	"Hills?",
+	"Hollow",
+	"Inlet",
+	"Islands?",
+	"Isle",
+	"Junction",
+	"Knolls?",
+	"Lakes?",
+	"Landing",
+	"Lane",
+	"Laneway",
+	"Ln",
+	"Lights?",
+	"Loaf",
+	"Locks?",
+	"Lodge",
+	"Lookout",
+	"Loop",
+	"Mall",
+	"Marg",
+	"Manors?",
+	"Meadows?",
+	"Meander",
+	"Mews",
+	"Mills?",
+	"Mission",
+	"Motorway",
+	"Mount",
+	"Mountains?",
+	"Nagar",
+	"Neck",
+	"Orchard",
+	"Oval",
+	"Overpass",
+	"Parade",
+	"Parks?",
+	"Parklands",
+	"Parkway",
+	"Pkwy",
+	"Pass",
+	"Passage",
+	"Path",
+	"Pathway",
+	"Pike",
+	"Pines?",
+	"Place",
+	"Pl",
+	"Plains?",
+	"Plaza",
+	"Point",
+	"Ports?",
+	"Prairie",
+	"Promenade",
+	"Quadrant",
+	"Quays?",
+	"Ranch",
+	"Rapids?",
+	"Ridges?",
+	"Ridgeway",
+	"Rise",
+	"River",
+	"Roads?",
+	"Roadside",
+	"Roadway",
+	"Rd",
+	"Round",
+	"Row",
+	"Run",
+	"Shoals?",
+	"Shores?",
+	"Skyway",
+	"Springs?",
+	"Spurs?",
+	"Square",
+	"Sq",
+	"Station",
+	"Strand",
+	"Stravenue",
+	"Stream",
+	"Street",
+	"St",
+	"Summit",
+	"Terrace",
+	"Ter",
+	"Thoroughfare",
+	"Tor",
+	"Trace",
+	"Track",
+	"Trafficway",
+	"Trail",
+	"Trl",
+	"Tunnel",
+	"Turnpike",
+	"Underpass",
+	"Unions?",
+	"Valleys?",
+	"Viaduct",
+	"Views?",
+	"Villages?",
+	"Ville",
+	"Vista",
+	"Walks?",
+	"Walkway",
+	"Wall",
+	"Way",
+	"Wells?",
+	"Wharf",
+	"Wynd",
+	"Rue",
+	"Calle",
+	"Camino",
+	"Strasse",
+	"Straße",
+];
+// "County Rd 86"; a lowercase street type ("15 King garden") only right before a comma or line end.
+const SUFFIX = String.raw`(?:(?:Road|Rd|Route|Highway|Hwy)\.?[ \t]+\d{1,4}\b|(?:${STREET_SUFFIX.join("|")})\b\.?|(?:${STREET_SUFFIX.map(lowerFirst).join("|")})\b(?=\s*(?:,|\n|$)))`;
+const STREET_NAME_WORD = String.raw`(?:[A-Z][A-Za-z0-9'.-]+|[A-Z]{1,3}|\d{1,4}(?:st|nd|rd|th)?)`;
+const DIRECTION = String.raw`(?:[ \t]+(?:N|S|E|W|NE|NW|SE|SW|North|South|East|West)\b)?`;
+const UNIT = String.raw`(?:(?:Apt\.?|Apartment|Suite|Ste\.?|Unit|Flat|Studio|Level|Floor|Fl\.?|Room|Rm\.?|Building|Bldg\.?)\s*#?|#\s*)[A-Za-z0-9-]{1,8}`;
+const PLACE_WORDS = String.raw`[A-Z][A-Za-z'.-]*(?:[ \t]+[A-Z][A-Za-z'.-]*){0,3}`;
+const POSTCODE = String.raw`(?:\d{5}(?:-\d{4})?|[A-Z]\d[A-Z][ -]?\d[A-Z]\d)`;
+const STREET_ADDRESS = new RegExp(
+	// Street names stay on one line: a phone number's last digits are no house number for the next line.
+	String.raw`(?:(?<![\d.])\b(?:${UNIT},?[ \t]+)?\d{1,6}(?:\/\d{1,6})?[A-Za-z]?|\bNo\.[ \t]*\d{1,5}[A-Za-z]?,|\b${UNIT},)[ \t]+(?:${STREET_NAME_WORD}[ \t]+){1,7}${SUFFIX}${DIRECTION}(?:,?\s+${UNIT})?(?:,\s*(?:${PLACE_WORDS}|(?:${POSTCODE}|\d{4})\b)){0,3}(?:\s+${POSTCODE}\b)?`,
+	"gm",
+);
+const PHONE_EXTENSION = String.raw`(?:\s*(?:x|ext\.?)\s*\d{1,6})?`;
 
 const PATTERNS: Pattern[] = [
 	{
+		// Start only where a local part can begin: without the lookbehind every character of a
+		// long run with no "@" (a pasted base64 blob) restarts the scan, which takes seconds.
 		label: "EMAIL",
-		re: /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g,
+		re: /(?<![a-zA-Z0-9._%+-])[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g,
 	},
 	{
 		label: "URL",
 		re: /https?:\/\/[^\s<>"']+|ftp:\/\/[^\s<>"']+/g,
 	},
+	// Before the phone patterns: on an equal span the earlier pattern's label wins (058-63-2470).
+	{
+		label: "SSN",
+		re: /\b\d{3}[-\s]\d{2}[-\s]\d{4}\b/g,
+	},
+	{
+		// UK National Insurance number: QQ 12 34 56 C, AB123456C
+		label: "SSN",
+		re: /\b[A-Z]{2} ?\d{2} ?\d{2} ?\d{2} ?[A-Z]\b/g,
+	},
 	{
 		label: "PHONE",
-		re: /(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]\d{3}[-.\s]\d{4}|\+\d{1,3}[-.\s]\d{1,4}[-.\s]\d{2,4}[-.\s]\d{2,4}/g,
+		re: new RegExp(
+			String.raw`(?:(?:\+|00)?1[-.\s]?)?(?:\(\d{3}\)[-.\s]?|\d{3}[-.\s])\d{3}[-.\s]\d{4}${PHONE_EXTENSION}`,
+			"g",
+		),
+	},
+	{
+		// International: +44 (0)151 496 0594, +91-98765-43210, +910492985099
+		label: "PHONE",
+		re: new RegExp(
+			String.raw`(?<![\p{L}\p{N}+])\+\d{1,3}(?:[ .-]?\(?\d{1,5}\)?){2,6}${PHONE_EXTENSION}(?![\p{L}\p{N}])`,
+			"gu",
+		),
+		valid: (value) => digitCount(value) >= 8 && digitCount(value) <= 21,
+	},
+	{
+		// National numbers with a trunk 0: 01273 335214, 06 12 34 56 78, (07)-1515-8741
+		label: "PHONE",
+		re: /(?<![\p{L}\p{N}+./-])\(?0[1-9]\d{0,3}\)?(?:[ .-]?\d{2,5}){1,4}(?![\p{L}\p{N}]|[./-]\d)/gu,
+		valid: (value) => digitCount(value) >= 9 && digitCount(value) <= 12,
 	},
 	{
 		label: "CREDIT_CARD",
 		re: /\b(?:\d[ -]?){13,19}\b/g,
 	},
 	{
-		label: "SSN",
-		re: /\b\d{3}[-\s]\d{2}[-\s]\d{4}\b/g,
-	},
-	{
+		// IBAN: country code, check digits, then 11-30 capitals or digits, optionally grouped.
 		label: "ACCOUNT_NUMBER",
-		re: /\b[A-Z]{2}\d{2}[A-Z0-9]{1,30}\b|\baccount\s*(?:number|#|no\.?)\s*[:\s]?\d{6,18}\b/gi,
+		re: /\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]){11,30}\b/g,
 	},
 	{
 		label: "ACCOUNT_NUMBER",
@@ -36,19 +285,39 @@ const PATTERNS: Pattern[] = [
 	},
 	{
 		label: "ADDRESS",
-		re: /\b\d{1,6}\s+(?:(?:[A-Z][a-z0-9'.-]+|[A-Z]{2,})\s+){1,7}(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Lane|Ln\.?|Drive|Dr\.?|Court|Ct\.?|Place|Pl\.?|Way|Circle|Cir\.?|Terrace|Ter\.?|Parkway|Pkwy\.?|Rue|Calle|Camino|Strasse|Straße)\b(?:,\s*[A-Z][A-Za-z'. -]+){0,2}(?:\s+[A-Z]\d[A-Z][ -]?\d[A-Z]\d|\s+\d{5}(?:-\d{4})?)?/g,
+		re: STREET_ADDRESS,
 	},
 	{
 		label: "ADDRESS",
-		re: /\b\d{1,6}\s+(?:[Rr]ue|Calle)\s+\p{Lu}[\p{L}0-9'.-]+(?:\s+\p{Lu}[\p{L}0-9'.-]+){0,4}\b/gu,
+		// Number first, street type next: 167 rue Paradis, 22, Boulevard Haussmann
+		re: /\b\d{1,6},?[ \t]+(?:[Rr]ue|Calle|[Bb]oulevard|[Aa]venue|[Qq]uai|[Cc]hemin|[Aa]llée|[Ii]mpasse)[ \t]+(?:(?:de|du|des|la|le)[ \t]+|[dl]')?\p{Lu}[\p{L}0-9'.-]+(?:[ \t]+\p{Lu}[\p{L}0-9'.-]+){0,4}\b/gu,
 	},
 	{
+		// Street type first, number last: Rua da República 45, Ulitsa Tverskaya, 15, Jalan Sudirman No.45
 		label: "ADDRESS",
-		re: /\b(?:Via|Rua|Calle)\s+\p{Lu}[\p{L}0-9'.-]+(?:\s+\p{Lu}[\p{L}0-9'.-]+){0,4}\s+\d{1,6}\b/gu,
+		re: /(?<![\p{L}\p{N}])(?:Via|Viale|Piazza|Corso|Rua|Avenida|Calle|Carrer|Rue|Chemin|Ulitsa|ulica|ul\.|Aleja|al\.|Plac|Jalan|Jl\.|Jr\.|Sharia)\s+(?:(?:\p{Lu}[\p{L}'.-]*|d[aeo]s?|del|della|di|la|le|du|van|von)\s+){0,4}\p{Lu}[\p{L}'.-]*,?\s+(?:No\.?\s*)?\d{1,5}[A-Za-z]?(?![\p{L}\p{N}])/gu,
 	},
 	{
+		// Name first, street type, then a number that ends the phrase, or a unit:
+		// Karl Johans gate 5, King Fahd Road, Bldg 27 (not "Constitution Avenue, 21 Air Force")
 		label: "ADDRESS",
-		re: /\b\p{Lu}[\p{Ll}]+(?:strasse|straße)\s+\d{1,6}\b/gu,
+		re: new RegExp(
+			String.raw`(?<![\p{L}\p{N}])(?:\p{Lu}[\p{L}'-]+[ \t]+){1,4}(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Lane|gate|gata|vei)(?:,?[ \t]+\d{1,3}[A-Za-z]?(?=[ \t]*(?:[,.;:)\]\n]|$))|,[ \t]*${UNIT}(?![\p{L}\p{N}]))`,
+			"gu",
+		),
+	},
+	{
+		// House 45, Road 8, Block C, Gulshan; Plot No. 34, Jor Bagh; H.No. 32 Kuruvilla Nagar, Bhimavaram
+		label: "ADDRESS",
+		re: new RegExp(
+			String.raw`(?:\b(?:House|Plot|Villa|Building|Block)[ \t]+(?:No\.?[ \t]*)?\d{1,5}[A-Za-z]?|\bH\.[ \t]?No\.?[ \t]*\d{1,5}[A-Za-z]?,?)(?:,[ \t]*(?:(?:Road|Street|Lane|Block|Sector|Flat|Phase)[ \t]+[A-Za-z0-9-]+|${PLACE_WORDS}(?:[ \t]+\d{4,6}|[ \t]+\d{1,4}[A-Za-z]?)?)|(?<=\d)[ \t]+${PLACE_WORDS}){1,5}`,
+			"g",
+		),
+	},
+	{
+		// One-word street names: Drottninggatan 16, Hauptstraße 5, 75 Yulgok-ro
+		label: "ADDRESS",
+		re: /\b\p{Lu}\p{Ll}+(?:gatan|vägen|gränd|gade|vej|veien|gata|straat|gracht|weg|laan|strasse|straße|gasse|platz|allee)\s+\d{1,5}[a-z]?\b|\b\d{1,5}\s+\p{Lu}\p{Ll}+-(?:ro|gil|daero)\b/gu,
 	},
 	{
 		label: "DATE",
@@ -59,10 +328,65 @@ const PATTERNS: Pattern[] = [
 		re: /\b(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}\b/g,
 	},
 	{
+		label: "IP_ADDRESS",
+		re: /(?<![\p{L}\p{N}:.])(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?![\p{L}\p{N}:])/gu,
+		valid: isIpv6,
+	},
+	{
 		label: "PERSON",
 		re: /(?:(?:[Mm]y name is|[Ii](?: am|'m)|[Cc]all me|[Tt]his is|[Cc]ontact(?:ed)?|[Ff]rom|[Bb]y|[Aa]uthor|[Ss]igned|[Rr]egards,?)\s+)([A-Z][a-z]{1,20}(?:\s+[A-Z][a-z]{1,20}){1,2})/g,
 	},
 ];
+
+// A cue ends at a non-letter, so "phone_number" and "account_number" count.
+const KEYED_FIELDS: KeyedField[] = [
+	{
+		label: "PHONE",
+		cue: /\b(?:phones?|telephone|tel|mobile|cell(?:phone)?|fax|whatsapp|call|contact|reach)(?![a-z])/gi,
+		minDigits: 7,
+		maxDigits: 15,
+		clause: true,
+	},
+	{
+		label: "ACCOUNT_NUMBER",
+		cue: /\b(?:account|acct|iban)(?![a-z])/gi,
+		minDigits: 5,
+		maxDigits: 34,
+	},
+	{
+		// Not bare "account": "account balance is 1234.56" is no identifier.
+		label: "ACCOUNT_NUMBER",
+		cue: /\b(?:account|acct)\s*(?:number|num|no\.?|#|id)(?![a-z])/gi,
+		minDigits: 5,
+		maxDigits: 34,
+		clause: true,
+	},
+	{
+		label: "SSN",
+		cue: /\b(?:ssns?|social\s+(?:security|insurance)|national\s+insurance|nino)(?![a-z])/gi,
+		minDigits: 6,
+		maxDigits: 11,
+		clause: true,
+	},
+	{
+		label: "SSN",
+		cue: /\bSINs?\b/g,
+		minDigits: 9,
+		maxDigits: 9,
+	},
+];
+// What may sit between a cue and its value: "Account Number:", "SSN is", "| Phone |", "_number".
+const CUE_FILLER =
+	/(?:[\s"'*_|:#=()[\]>.,-]|(?:numbers?|num|nos?|ids?|is|are|was|were|of|at|on|me|us|via|details?)\b)*/iy;
+const MAX_FILLER_CHARS = 40;
+// Up to six words, then the word that hands over the value: "… for this loan is", "… support team at".
+const CUE_CLAUSE =
+	/(?:[\s,]+[\p{L}\p{N}'’-]+){1,6}?[\s,]*(?:(?:is|was|will\s+be|are|at|on)(?![\p{L}])|:)/iuy;
+const VALUE_TOKEN = String.raw`[+(]?[\p{L}\p{N}()]*\p{N}[\p{L}\p{N}()]*`;
+const KEYED_VALUE = new RegExp(`${VALUE_TOKEN}(?:[ .-]${VALUE_TOKEN})*`, "uy");
+const LIST_SEPARATOR = /\s*(?:[,;&/]|\band\b|\bor\b)\s*/iy;
+const DATE_VALUE =
+	/^(?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4})$/;
 
 export class RegexPiiDetector implements LocalPiiDetector {
 	readonly name = "regex";
@@ -70,20 +394,89 @@ export class RegexPiiDetector implements LocalPiiDetector {
 	detect(text: string): BrowserPiiSpan[] {
 		const spans: BrowserPiiSpan[] = [];
 
-		for (const { label, re } of PATTERNS) {
+		for (const { label, re, valid } of PATTERNS) {
 			re.lastIndex = 0;
 			let match = re.exec(text);
 			while (match !== null) {
 				const matchedText = match[1] ?? match[0];
 				const captureOffset = match[0].length - matchedText.length;
 				const start = match.index + (match[1] ? captureOffset : 0);
-				spans.push({ start, end: start + matchedText.length, label });
+				if (!valid || valid(matchedText)) {
+					spans.push({ start, end: start + matchedText.length, label });
+				}
 				match = re.exec(text);
 			}
 		}
 
+		spans.push(...keyedSpans(text));
 		return deduplicateSpans(spans);
 	}
+}
+
+/** Values that follow a cue word; each item of a list ("a, b and c") is its own span. */
+function keyedSpans(text: string): BrowserPiiSpan[] {
+	const spans: BrowserPiiSpan[] = [];
+	for (const { label, cue, minDigits, maxDigits, clause } of KEYED_FIELDS) {
+		cue.lastIndex = 0;
+		for (let match = cue.exec(text); match !== null; match = cue.exec(text)) {
+			let position = afterFiller(text, cue.lastIndex);
+			KEYED_VALUE.lastIndex = position;
+			if (clause && (position < 0 || !KEYED_VALUE.test(text))) {
+				CUE_CLAUSE.lastIndex = cue.lastIndex;
+				position = CUE_CLAUSE.exec(text)
+					? afterFiller(text, CUE_CLAUSE.lastIndex)
+					: -1;
+			}
+			while (position >= 0) {
+				KEYED_VALUE.lastIndex = position;
+				const value = KEYED_VALUE.exec(text);
+				if (!value) break;
+				const digits = digitCount(value[0]);
+				if (
+					digits < minDigits ||
+					digits > maxDigits ||
+					DATE_VALUE.test(value[0])
+				)
+					break;
+				spans.push({
+					start: value.index,
+					end: value.index + value[0].length,
+					label,
+				});
+				LIST_SEPARATOR.lastIndex = KEYED_VALUE.lastIndex;
+				if (!LIST_SEPARATOR.exec(text)) break;
+				position = LIST_SEPARATOR.lastIndex;
+			}
+		}
+	}
+	return spans;
+}
+
+/** Where a value may start after a cue or clause, or -1 when the filler runs too long. */
+function afterFiller(text: string, from: number): number {
+	CUE_FILLER.lastIndex = from;
+	CUE_FILLER.exec(text);
+	return CUE_FILLER.lastIndex - from > MAX_FILLER_CHARS
+		? -1
+		: CUE_FILLER.lastIndex;
+}
+
+function isIpv6(value: string): boolean {
+	const halves = value.split("::");
+	if (halves.length > 2) return false;
+	const groups = halves.flatMap((half) => (half ? half.split(":") : []));
+	if (!groups.every((group) => /^[0-9A-Fa-f]{1,4}$/.test(group))) return false;
+	return halves.length === 2
+		? groups.length >= 3 && groups.length <= 7
+		: groups.length === 8;
+}
+
+function digitCount(value: string): number {
+	return value.replace(/\D/g, "").length;
+}
+
+function lowerFirst(word: string): string {
+	return word[0].toLowerCase() + word.slice(1);
 }
 
 export function deduplicateSpans(spans: BrowserPiiSpan[]): BrowserPiiSpan[] {

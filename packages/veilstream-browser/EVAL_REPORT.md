@@ -156,6 +156,39 @@ claims. The advanced ONNX/WASM model is the intended path for semantic
 `PERSON`, `LOCATION`, and `ORG` detection, but the current model fails the
 external benchmark.
 
+### Structured PII on held-out public rows (2026-11-24)
+
+The generated corpus above shares its value formats with the patterns, so its 1.000
+structured recall overstated real coverage. On 4,000 held-out Nemotron-PII and Gretel
+rows (8,212 values; build and run steps in `docs/veilstream-eval-corpus.md`), strict
+recall of the `regex` preset (every letter and digit of a value redacted):
+
+| Label | Values | Before | After |
+|---|---:|---:|---:|
+| `ACCOUNT_NUMBER` | 552 | 0.319 | 0.935 |
+| `ADDRESS` | 853 | 0.301 | 0.784 |
+| `CREDIT_CARD` | 581 | 0.991 | 0.991 |
+| `DATE` (date of birth) | 1,136 | 1.000 | 1.000 |
+| `EMAIL` | 1,808 | 0.993 | 0.993 |
+| `IP_ADDRESS` | 493 | 0.779 | 0.974 |
+| `PHONE` | 1,082 | 0.683 | 0.990 |
+| `SSN` | 608 | 0.816 | 0.984 |
+| `URL` | 1,099 | 0.998 | 0.998 |
+| All | 8,212 | 0.811 | 0.967 |
+
+What changed in `detector.ts`: values after a cue word ("Account Number:", "SSNs …, …",
+"contact our support team at …"), international and national phone formats, IPv6, UK
+National Insurance numbers, IBANs with spaces (and no more matches on lowercase tokens such
+as `Ed25519` or base64 strings), and more street formats. The email pattern no longer
+rescans long runs without an `@`: a 100,000-character token took about 24 s on the
+old pattern and takes milliseconds now.
+
+False-positive checks: on this repository's `src/`, account-number spans fell from 127
+(key names and base64 strings) to 0; address spans in 1,817 Few-NERD sentences went
+from 5 to 7, both new ones real street addresses ("127 West 46th Street", "3, Rue Royale").
+`ADDRESS` stays the weakest label: most remaining misses are names without a number,
+venue names, and formats such as "Calle 50, 120".
+
 ## Browser Performance Evaluation
 
 Source: `data/veilstream/generated/browser-performance-report.json`
