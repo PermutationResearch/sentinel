@@ -107,25 +107,123 @@ function normalizeThresholds(thresholds) {
 	return out;
 }
 
-function encode(text, vocab, options) {
+// The model was trained with the Hugging Face BERT tokenizer (BertNormalizer +
+// BertPreTokenizer + WordPiece). encode() reproduces it exactly, so the browser
+// feeds the model the same word pieces it was trained and measured on.
+// test/veilstream-wordpiece-parity.test.ts checks this against that tokenizer's output.
+const ASCII_PUNCTUATION = /[!-/:-@[-`{-~]/;
+const UNICODE_PUNCTUATION = /\p{P}/u;
+// Removed like the Hugging Face normalizer does (unassigned code points are kept and become [UNK]).
+const OTHER_CATEGORY = /[\p{Cc}\p{Cf}\p{Co}\p{Cs}]/u;
+const WHITESPACE = /\s/u;
+const COMBINING_MARK = /\p{Mn}/gu;
+const MAX_WORD_CHARS = 100;
+
+function isCjk(cp) {
+	return (
+		(cp >= 0x4e00 && cp <= 0x9fff) ||
+		(cp >= 0x3400 && cp <= 0x4dbf) ||
+		(cp >= 0x20000 && cp <= 0x2a6df) ||
+		(cp >= 0x2a700 && cp <= 0x2b73f) ||
+		(cp >= 0x2b740 && cp <= 0x2b81f) ||
+		(cp >= 0x2b820 && cp <= 0x2ceaf) ||
+		(cp >= 0xf900 && cp <= 0xfaff) ||
+		(cp >= 0x2f800 && cp <= 0x2fa1f)
+	);
+}
+
+function isControl(ch) {
+	return ch !== "\t" && ch !== "\n" && ch !== "\r" && OTHER_CATEGORY.test(ch);
+}
+
+// Words of normalized characters; every character keeps the [start, end) of the
+// original character it came from, in UTF-16 units of `text`.
+export function basicTokenize(text, lowercase) {
+	const words = [];
+	let word = [];
+	const flush = () => {
+		if (word.length) words.push(word);
+		word = [];
+	};
+	let index = 0;
+	for (const ch of text) {
+		const start = index;
+		const end = index + ch.length;
+		index = end;
+		const cp = ch.codePointAt(0);
+		if (cp === 0 || cp === 0xfffd || isControl(ch)) continue;
+		if (WHITESPACE.test(ch)) {
+			flush();
+			continue;
+		}
+		let normalized = ch;
+		if (lowercase) {
+			normalized = [...normalized.normalize("NFD").replace(COMBINING_MARK, "")]
+				.map((c) => c.toLowerCase())
+				.join("");
+		}
+		const cjk = isCjk(cp);
+		for (const nc of normalized) {
+			if (WHITESPACE.test(nc)) {
+				flush();
+			} else if (cjk || ASCII_PUNCTUATION.test(nc) || UNICODE_PUNCTUATION.test(nc)) {
+				flush();
+				words.push([{ ch: nc, start, end }]);
+			} else {
+				word.push({ ch: nc, start, end });
+			}
+		}
+	}
+	flush();
+	return words;
+}
+
+function wordPiece(chars, vocab) {
+	const whole = { token: "[UNK]", start: chars[0].start, end: chars[chars.length - 1].end };
+	if (chars.length > MAX_WORD_CHARS) return [whole];
+	const pieces = [];
+	let cursor = 0;
+	while (cursor < chars.length) {
+		let end = chars.length;
+		let match = null;
+		while (end > cursor) {
+			const sub = chars
+				.slice(cursor, end)
+				.map((c) => c.ch)
+				.join("");
+			const token = cursor === 0 ? sub : `##${sub}`;
+			if (vocab.has(token)) {
+				match = { token, start: chars[cursor].start, end: chars[end - 1].end, next: end };
+				break;
+			}
+			end--;
+		}
+		if (!match) return [whole];
+		pieces.push(match);
+		cursor = match.next;
+	}
+	return pieces;
+}
+
+export function encode(text, vocab, options) {
 	const tokens = ["[CLS]"];
 	const offsets = [[0, 0]];
-	const words = [...text.matchAll(/\S+/g)];
+	const wordIds = [null];
 
-	for (const match of words) {
-		const raw = match[0];
-		const wordStart = match.index || 0;
-		const pieces = wordPiece(raw, vocab, options.lowercase);
-		for (const piece of pieces) {
-			if (tokens.length >= options.maxLength - 1) break;
+	const words = basicTokenize(text, options.lowercase);
+	words.every((chars, wordIndex) => {
+		for (const piece of wordPiece(chars, vocab)) {
+			if (tokens.length >= options.maxLength - 1) return false;
 			tokens.push(piece.token);
-			offsets.push([wordStart + piece.start, wordStart + piece.end]);
+			offsets.push([piece.start, piece.end]);
+			wordIds.push(wordIndex);
 		}
-		if (tokens.length >= options.maxLength - 1) break;
-	}
+		return tokens.length < options.maxLength - 1;
+	});
 
 	tokens.push("[SEP]");
 	offsets.push([0, 0]);
+	wordIds.push(null);
 
 	const padId = vocab.get("[PAD]") ?? 0;
 	const inputIds = tokens.map((token) => vocab.get(token) ?? vocab.get("[UNK]") ?? 100);
@@ -137,32 +235,10 @@ function encode(text, vocab, options) {
 		attentionMask.push(0);
 		tokenTypeIds.push(0);
 		offsets.push([0, 0]);
+		wordIds.push(null);
 	}
 
-	return { inputIds, attentionMask, tokenTypeIds, offsets };
-}
-
-function wordPiece(rawWord, vocab, lowercase) {
-	const word = lowercase ? rawWord.toLowerCase() : rawWord;
-	const pieces = [];
-	let cursor = 0;
-	while (cursor < word.length) {
-		let end = word.length;
-		let match = null;
-		while (end > cursor) {
-			const sub = word.slice(cursor, end);
-			const token = cursor === 0 ? sub : `##${sub}`;
-			if (vocab.has(token)) {
-				match = { token, start: cursor, end };
-				break;
-			}
-			end--;
-		}
-		if (!match) return [{ token: "[UNK]", start: 0, end: rawWord.length }];
-		pieces.push(match);
-		cursor = match.end;
-	}
-	return pieces;
+	return { inputIds, attentionMask, tokenTypeIds, offsets, wordIds };
 }
 
 function tensor(ort, values, dims) {
