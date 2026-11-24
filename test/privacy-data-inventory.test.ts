@@ -12,8 +12,10 @@ import {
 const REPO_ROOT = fileURLToPath(new URL("../", import.meta.url));
 const SRC_ROOT = fileURLToPath(new URL("../src/", import.meta.url));
 
+// `.query(` finds database calls; Hono's `c.req.query(...)` reads a URL
+// parameter and persists nothing, so it is not counted.
 const PERSISTENCE_MARKER =
-	/\b(?:writeJsonFileAtomic|readJsonFile|redis(?:Get|Set|SetNx|Del|Zadd|Incr|IncrByFloat)|getPgPool|PoolClient|DATABASE_URL)\b|\.query\s*\(/;
+	/\b(?:writeJsonFileAtomic|readJsonFile|redis(?:Get|Set|SetNx|Del|Zadd|Incr|IncrByFloat)|getPgPool|PoolClient|DATABASE_URL)\b|(?<!\breq)\.query\s*\(/;
 
 function typescriptFiles(dir: string): string[] {
 	const files: string[] = [];

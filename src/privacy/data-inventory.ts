@@ -88,6 +88,7 @@ const datasets = [
 			"src/mfa-authority.ts",
 			"src/user-outbox.ts",
 			"src/security-outbox.ts",
+			"src/chat-passkeys.ts",
 		],
 	},
 	{
@@ -136,6 +137,8 @@ const datasets = [
 			"src/compliance.ts",
 			"src/privacy/access-grants.ts",
 			"src/privacy/minimal-claims.ts",
+			// Private mode's append-only archive of user and security outbox events.
+			"src/private-outbox.ts",
 		],
 	},
 	{
@@ -331,6 +334,8 @@ const datasets = [
 			"src/auth-lockout.ts",
 			"src/middleware/rate-limiter.ts",
 			"src/index.ts",
+			// Prompt and search counters per chat account, kept for one window.
+			"src/chat-allowance.ts",
 		],
 	},
 	{
