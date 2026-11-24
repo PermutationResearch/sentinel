@@ -510,8 +510,8 @@ export function SettingsDialog({
 								<div className="font-medium">Where your chats are kept</div>
 								<p className={fine}>
 									{config.encrypted
-										? "Chats are saved in this browser only. Prompts and replies are encrypted here; our server relays them without a key to read them."
-										: "Chats are saved in this browser only. Our server keeps no prompts or replies."}
+										? "Chats are saved in this browser only, and are not encrypted on this device: anyone who can open this browser profile could read them. Prompts and replies are encrypted for the trip; our server relays them without a key to read them."
+										: "Chats are saved in this browser only, and are not encrypted on this device: anyone who can open this browser profile could read them. Our server keeps no prompts or replies."}
 								</p>
 							</Block>
 						</div>

@@ -159,7 +159,9 @@ export function Composer({
 						ref={box}
 						rows={1}
 						className="max-h-[200px] min-h-8 resize-none border-0 bg-transparent py-1.5 leading-[1.45] outline-none"
-						placeholder={searchOn ? "Look something up…" : "Ask anything…"}
+						placeholder={
+							searchOn ? "Look something up… (not encrypted)" : "Ask anything…"
+						}
 						aria-label="Message"
 						value={draft}
 						onChange={(event) => setDraft(event.target.value)}
@@ -171,7 +173,7 @@ export function Composer({
 								className={`inline-flex h-[30px] cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-xs ${searchOn ? "border-blue-500 bg-blue-500/10 text-fg [&>svg:first-child]:text-blue-500" : "border-line bg-transparent text-muted-foreground hover:border-line-strong hover:text-fg"}`}
 								type="button"
 								aria-pressed={searchOn}
-								title="Search the web (/)"
+								title="Search the web (/). Your message goes through our server to the search engine without encryption."
 								onClick={() => {
 									setSearchOn(!searchOn);
 									box.current?.focus();
