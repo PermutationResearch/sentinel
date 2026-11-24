@@ -37,6 +37,12 @@ export type ChatLoginDeps = {
 	/** A new, unverified account with a one-time email verification token. */
 	createUser: (email: string) => Promise<User>;
 	verifyEmail: (verifyToken: string) => Promise<User | null>;
+	/**
+	 * A fresh verification token for an existing unverified account, or null.
+	 * The database keeps only a hash of the token it issued, so a later link
+	 * needs a new one.
+	 */
+	renewVerification: (email: string) => Promise<string | null>;
 	/** Absent when no email sender is configured. */
 	sendLink?: (to: string, link: string) => Promise<void>;
 	verifyCaptcha: (
@@ -101,12 +107,13 @@ export function createChatLoginRouter(deps: ChatLoginDeps): Hono<HonoEnv> {
 				);
 			user = await deps.createUser(email);
 		}
+		const verifyToken = user.emailVerified
+			? undefined
+			: (user.emailVerifyToken ?? (await deps.renewVerification(email)));
 		const token = randomBytes(32).toString("hex");
 		const record: LinkRecord = {
 			userId: user.id,
-			...(!user.emailVerified && user.emailVerifyToken
-				? { verifyToken: user.emailVerifyToken }
-				: {}),
+			...(verifyToken ? { verifyToken } : {}),
 		};
 		await deps.store.set(linkKey(token), record, linkTtlMs);
 		const link = `${chatUrl}#login=${token}`;

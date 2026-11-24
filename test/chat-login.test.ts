@@ -43,6 +43,7 @@ function harness(options: Partial<ChatLoginDeps> & { existing?: User[] } = {}) {
 	const verified: string[] = [];
 	const store = memoryStore();
 	let created = 0;
+	let renewed = 0;
 	const deps: ChatLoginDeps = {
 		devMode: false,
 		baseUrl: "https://chat.example.test",
@@ -71,6 +72,13 @@ function harness(options: Partial<ChatLoginDeps> & { existing?: User[] } = {}) {
 			if (!user) return null;
 			user.emailVerified = true;
 			return user;
+		},
+		renewVerification: async (email) => {
+			const user = [...users.values()].find((u) => u.email === email);
+			if (!user || user.emailVerified) return null;
+			renewed += 1;
+			user.emailVerifyToken = `renewed-${renewed}`;
+			return user.emailVerifyToken;
 		},
 		sendLink: async (to, link) => {
 			sent.push({ to, link });
@@ -108,8 +116,54 @@ function harness(options: Partial<ChatLoginDeps> & { existing?: User[] } = {}) {
 		users,
 		tokenOf,
 		created: () => created,
+		renewed: () => renewed,
 	};
 }
+
+test("an unconfirmed account whose store kept no raw token gets a fresh one in its link", async () => {
+	// The database keeps only a hash of the token it issued, so the account
+	// comes back without one, as here.
+	const h = harness({
+		existing: [
+			{
+				id: "waiting",
+				email: "late@example.test",
+				apiKey: "rep_waiting",
+				plan: "free",
+				emailVerified: false,
+			} as User,
+		],
+	});
+	assert.equal(
+		(await h.post("/login", { email: "late@example.test" })).status,
+		200,
+	);
+	assert.equal(h.renewed(), 1, "a fresh token was issued");
+	const opened = await h.post("/login/verify", {
+		token: h.tokenOf(h.sent[0].link),
+	});
+	assert.equal(opened.status, 200);
+	assert.deepEqual(h.verified, ["renewed-1"]);
+	assert.equal(h.users.get("waiting")?.emailVerified, true, "now confirmed");
+});
+
+test("a confirmed account's link renews nothing", async () => {
+	const h = harness({
+		existing: [
+			{
+				id: "done",
+				email: "done@example.test",
+				apiKey: "rep_done",
+				plan: "free",
+				emailVerified: true,
+			} as User,
+		],
+	});
+	await h.post("/login", { email: "done@example.test" });
+	assert.equal(h.renewed(), 0);
+	await h.post("/login/verify", { token: h.tokenOf(h.sent[0].link) });
+	assert.deepEqual(h.verified, [], "nothing to verify");
+});
 
 test("a new address gets an account and a one-time link that signs it in", async () => {
 	const h = harness();

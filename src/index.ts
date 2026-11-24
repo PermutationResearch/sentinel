@@ -11878,6 +11878,8 @@ app.route(
 		findUserById: getUserByIdAuthoritative,
 		createUser: createEmailUserAuthoritative,
 		verifyEmail: verifyEmailAuthoritative,
+		renewVerification: async (email) =>
+			(await emailVerificationForResendAuthoritative(email))?.token ?? null,
 		sendLink: RESEND_API_KEY ? sendChatLoginEmail : undefined,
 		verifyCaptcha: verifyTurnstileIfConfigured,
 		allowSignup: async (c) =>
