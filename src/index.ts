@@ -87,6 +87,7 @@ import {
 	createBillingPortalSession,
 	createCreditTopupCheckout,
 	createSubscriptionCheckout,
+	deleteStripeCustomer,
 	handleWebhook,
 	resolvePrivyIdentity,
 	verifyPrivyToken,
@@ -351,6 +352,7 @@ import {
 	type PlanId,
 } from "./plans.js";
 import { PRIVACY_LAUNCH_EVIDENCE_KINDS } from "./privacy/assurance.js";
+import { runRetention } from "./privacy/retention-jobs.js";
 import {
 	PostgresSubjectRightsRepository,
 	PRIVACY_REQUEST_STATUSES,
@@ -359,7 +361,6 @@ import {
 import {
 	preparePrivateOutboxArchive,
 	privateOutboxPublisher,
-	purgeExpiredPrivateOutboxArchive,
 } from "./private-outbox.js";
 import {
 	checkProbation,
@@ -12004,7 +12005,17 @@ app.route(
 	}),
 );
 
-// Deleting the account: passkeys, then the account, then this browser's cookie.
+// Deleting the account: passkeys, then the account with its Stripe customer,
+// then this browser's cookie.
+const deleteAccountRecord = (userId: string) =>
+	deleteUserAuthoritative(userId, {
+		deleteBillingCustomer: deleteStripeCustomer,
+	});
+/** The whole deletion, as the retention jobs run it for unconfirmed accounts. */
+async function deleteChatAccount(userId: string): Promise<boolean> {
+	await chatPasskeys.removeAllForUser(userId);
+	return (await deleteAccountRecord(userId)).deleted;
+}
 app.use("/chat/account/*", chatAccount);
 app.route(
 	"/chat",
@@ -12014,7 +12025,7 @@ app.route(
 				(membership) => membership.status === "active",
 			),
 		removePasskeys: (userId) => chatPasskeys.removeAllForUser(userId),
-		deleteUser: deleteUserAuthoritative,
+		deleteUser: deleteAccountRecord,
 		endSession: (c) =>
 			deleteCookie(c, DASHBOARD_COOKIE, { path: "/", secure: !DEV_MODE }),
 	}),
@@ -12111,24 +12122,6 @@ if (isMainModule) {
 			chatPasskeyBackend = pgPasskeyStore(pool);
 			if (OUTBOX_LOCAL_ARCHIVE) {
 				await preparePrivateOutboxArchive(pool);
-				// Archived events leave once past their retention: at start, then daily.
-				const purgeArchive = () =>
-					purgeExpiredPrivateOutboxArchive(pool)
-						.then((purged) => {
-							if (purged)
-								logger.info(
-									{ purged },
-									"Purged private outbox archive rows past retention",
-								);
-						})
-						.catch((e: unknown) =>
-							logger.warn(
-								{ err: getErrorMessage(e) },
-								"Private outbox archive purge failed",
-							),
-						);
-				await purgeArchive();
-				setInterval(purgeArchive, 24 * 60 * 60 * 1_000).unref();
 				startUserOutboxDispatcher(pool, privateOutboxPublisher(pool, "user"));
 				startSecurityOutboxDispatcher(
 					pool,
@@ -12138,6 +12131,22 @@ if (isMainModule) {
 				startUserOutboxDispatcher(pool);
 				startSecurityOutboxDispatcher(pool);
 			}
+			// What the privacy inventory keeps no longer leaves: at start, then daily.
+			const retain = () =>
+				runRetention(pool, {
+					archive: OUTBOX_LOCAL_ARCHIVE,
+					deleteAccount: deleteChatAccount,
+				})
+					.then((report) => {
+						if (report.failed.length)
+							logger.warn({ report }, "Some retention jobs failed");
+						else logger.info({ report }, "Retention jobs ran");
+					})
+					.catch((e: unknown) =>
+						logger.warn({ err: getErrorMessage(e) }, "Retention jobs failed"),
+					);
+			await retain();
+			setInterval(retain, 24 * 60 * 60 * 1_000).unref();
 		}
 		if (!PRIVATE_MODE && FEDERATION_ENABLED) {
 			await ensureFederationSchema().catch((e) => {

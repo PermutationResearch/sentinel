@@ -14,7 +14,12 @@
  */
 
 import { logger } from "./logger.js";
+import { RETENTION_SCHEDULES } from "./privacy/retention-policy.js";
 import { getErrorMessage } from "./utils/errors.js";
+
+/** How long security records (the authentication audit) are kept. */
+export const SECURITY_RECORD_DAYS =
+	RETENTION_SCHEDULES.security_receipts.defaultDays;
 
 export type PoolClient = {
 	query<R = unknown>(text: string, values?: unknown[]): Promise<{ rows: R[] }>;
@@ -356,8 +361,14 @@ CREATE TABLE IF NOT EXISTS rep_auth_audit (
 CREATE INDEX IF NOT EXISTS rep_auth_audit_user_idx
   ON rep_auth_audit(user_id,sequence);
 
+-- Rows never change. A row past the security-records schedule may be deleted
+-- (privacy/retention-jobs.ts); the chain is global, so only by age, oldest first.
 CREATE OR REPLACE FUNCTION rep_reject_auth_audit_mutation() RETURNS trigger AS $$
 BEGIN
+  IF TG_OP = 'DELETE'
+     AND OLD.created_at < now() - make_interval(days => ${SECURITY_RECORD_DAYS}) THEN
+    RETURN OLD;
+  END IF;
   RAISE EXCEPTION 'authentication audit events are append-only';
 END;
 $$ LANGUAGE plpgsql;

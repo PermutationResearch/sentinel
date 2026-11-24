@@ -190,6 +190,24 @@ export async function createBillingPortalSession(
 	return { url: session.url };
 }
 
+/**
+ * Deletes a customer at Stripe (account deletion). Stripe removes its saved
+ * cards and cancels any subscription; past invoices and charges stay in
+ * Stripe as payment history. A customer already gone counts as deleted.
+ */
+export async function deleteStripeCustomer(customerId: string): Promise<void> {
+	try {
+		await getStripe().customers.del(customerId);
+	} catch (error) {
+		if (
+			error instanceof Stripe.errors.StripeError &&
+			error.code === "resource_missing"
+		)
+			return;
+		throw error;
+	}
+}
+
 export async function createCreditTopupCheckout(
 	apiKey: string,
 	usdAmount: number, // whole dollars, e.g. 10, 25, 50

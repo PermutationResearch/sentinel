@@ -1,5 +1,4 @@
-import type { Pool } from "./pg-storage.js";
-import { RETENTION_SCHEDULES } from "./privacy/retention-policy.js";
+import { type Pool, SECURITY_RECORD_DAYS } from "./pg-storage.js";
 import type { SecurityOutboxMessage } from "./security-outbox.js";
 import type { UserOutboxMessage } from "./user-outbox.js";
 
@@ -10,8 +9,7 @@ type Source = "user" | "security";
  * Archived events are security records in the privacy inventory
  * (trust_and_security_receipts), kept for that legal schedule and then purged.
  */
-export const PRIVATE_ARCHIVE_RETENTION_DAYS =
-	RETENTION_SCHEDULES.security_receipts.defaultDays;
+export const PRIVATE_ARCHIVE_RETENTION_DAYS = SECURITY_RECORD_DAYS;
 
 function retentionDays(days: number): number {
 	if (!Number.isInteger(days) || days < 1)

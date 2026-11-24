@@ -18,6 +18,8 @@ function harness(
 		user?: Partial<User> | null;
 		inOrganization?: boolean;
 		deleteResult?: DeleteUserResult;
+		/** The account store fails, e.g. Stripe refused to delete the customer. */
+		deleteFails?: boolean;
 	} = {},
 ) {
 	const calls: string[] = [];
@@ -36,6 +38,7 @@ function harness(
 		},
 		deleteUser: async (userId) => {
 			calls.push(`user:${userId}`);
+			if (options.deleteFails) throw new Error("payment provider unavailable");
 			return options.deleteResult ?? { deleted: true };
 		},
 		endSession: () => {
@@ -119,4 +122,11 @@ test("deleting needs a signed-in account with an email address", async () => {
 	const noEmail = harness({ user: { email: undefined } });
 	assert.equal((await noEmail.remove("")).status, 400);
 	assert.deepEqual(noEmail.calls, []);
+});
+
+test("a failure while deleting the account keeps the browser signed in", async () => {
+	const { calls, remove } = harness({ deleteFails: true });
+	const response = await remove("person@example.test");
+	assert.equal(response.status, 500);
+	assert.deepEqual(calls, ["passkeys:u1", "user:u1"], "never signed out");
 });

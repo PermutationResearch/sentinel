@@ -89,6 +89,9 @@ const datasets = [
 			"src/user-outbox.ts",
 			"src/security-outbox.ts",
 			"src/chat-passkeys.ts",
+			// Purges a deleted account's trail, delivered outbox copies and
+			// accounts nobody confirmed.
+			"src/privacy/retention-jobs.ts",
 		],
 	},
 	{
@@ -140,6 +143,10 @@ const datasets = [
 			// Private mode's archive of user and security outbox events: unchangeable,
 			// purged once past this schedule (purgeExpiredPrivateOutboxArchive).
 			"src/private-outbox.ts",
+			// The authentication audit (rep_auth_audit), a global hash chain with
+			// pseudonymous ids, and the jobs that purge it oldest-first on this schedule.
+			"src/auth-session-authority.ts",
+			"src/privacy/retention-jobs.ts",
 		],
 	},
 	{

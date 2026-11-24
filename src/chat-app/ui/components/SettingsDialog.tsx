@@ -344,10 +344,11 @@ export function SettingsDialog({
 								<div className="font-medium">Delete account</div>
 								<p className={fine}>
 									Deletes your account for good: your email address, passkeys,
-									sign-in sessions and two-factor codes, and the chats saved in
-									this browser. Security and billing records keep only a random
-									account number, not your email address. Cancel a paid plan
-									first.
+									sign-in sessions, two-factor codes, any saved card, and the
+									chats saved in this browser. The account&apos;s activity
+									record goes 30 days later. Security logs keep only a random
+									account number, never your email, for up to two years, and
+									Stripe keeps past invoices. Cancel a paid plan first.
 								</p>
 								{email ? (
 									<div className="flex items-center gap-2 max-md:flex-wrap">

@@ -661,24 +661,52 @@ export type DeleteUserResult =
 	| { deleted: true }
 	| { deleted: false; reason: "not_found" | "owns_proxy_tokens" };
 
+export type DeleteUserOptions = {
+	/**
+	 * Deletes the account's customer at the payment provider. Required when the
+	 * account has one; if it throws, nothing is deleted here either.
+	 */
+	deleteBillingCustomer?: (customerId: string) => Promise<void>;
+};
+
+async function deleteBillingCustomer(
+	customerId: string | null | undefined,
+	options: DeleteUserOptions,
+): Promise<void> {
+	if (!customerId) return;
+	if (!options.deleteBillingCustomer)
+		throw new Error(
+			"This account has a payment-provider customer; deleteBillingCustomer is required",
+		);
+	await options.deleteBillingCustomer(customerId);
+}
+
 /**
- * Deletes an account for good: the user row with its email and keys, and what
- * only it owns (sign-in sessions, two-factor factors and recovery codes). The
- * audit trail keeps the pseudonymous id, ending with a "deleted" event, for
- * its legal retention. An account that owns proxy tokens is refused: those
- * belong to an organization's API setup and are not removed here.
+ * Deletes an account for good: its customer at the payment provider, the user
+ * row with its email and keys, and what only it owns (sign-in sessions,
+ * two-factor factors and recovery codes). The audit trail keeps the
+ * pseudonymous id, ending with a "deleted" event, until the retention jobs
+ * remove it (privacy/retention-jobs.ts). An account that owns proxy tokens is
+ * refused: those belong to an organization's API setup and are not removed
+ * here.
  */
 export async function deleteUserAuthoritative(
 	userId: string,
+	options: DeleteUserOptions = {},
 ): Promise<DeleteUserResult> {
 	const pool = await authorityPool();
-	if (!pool)
-		return (await (await developmentFileStore()).deleteUser(userId))
+	if (!pool) {
+		const store = await developmentFileStore();
+		const user = store.getUserById(userId);
+		if (!user) return { deleted: false, reason: "not_found" };
+		await deleteBillingCustomer(user.stripeCustomerId, options);
+		return (await store.deleteUser(userId))
 			? { deleted: true }
 			: { deleted: false, reason: "not_found" };
+	}
 	return withTransaction<DeleteUserResult>(pool, async (client) => {
-		const found = await client.query(
-			"SELECT id FROM rep_users WHERE id=$1 FOR UPDATE",
+		const found = await client.query<{ stripe_customer_id: string | null }>(
+			"SELECT stripe_customer_id FROM rep_users WHERE id=$1 FOR UPDATE",
 			[userId],
 		);
 		if (!found.rows.length) return { deleted: false, reason: "not_found" };
@@ -688,6 +716,8 @@ export async function deleteUserAuthoritative(
 		);
 		if (tokens.rows.length)
 			return { deleted: false, reason: "owns_proxy_tokens" };
+		// Inside the transaction: if the provider refuses, the account stays whole.
+		await deleteBillingCustomer(found.rows[0].stripe_customer_id, options);
 		await client.query(
 			`DELETE FROM rep_mfa_recovery_codes WHERE factor_id IN
 			 (SELECT factor_id FROM rep_mfa_factors WHERE user_id=$1)`,
