@@ -104,20 +104,31 @@ function refreshFromDisk(force = false) {
 	}
 }
 
-async function persist(): Promise<void> {
+/** Writes the users out; `drop` removes matching users from disk and memory. Returns how many it dropped. */
+async function persist(drop?: (user: User) => boolean): Promise<number> {
+	let dropped = 0;
 	await withFileLock(DB_FILE, () => {
 		// Refresh in-lock to merge external writes made by other instances.
 		const onDisk = readUsersFromDisk().users;
 		const merged = new Map<string, User>(onDisk.map((u) => [u.apiKey, u]));
 		for (const [apiKey, user] of db.entries()) merged.set(apiKey, user);
+		if (drop)
+			for (const [apiKey, user] of merged)
+				if (drop(user)) {
+					merged.delete(apiKey);
+					dropped += 1;
+				}
 		writeJsonFileAtomic(DB_FILE, [...merged.values()].map(toDiskUser));
 		rebuild([...merged.values()]);
 		lastMtime = fileMtimeMs(DB_FILE);
 	});
+	return dropped;
 }
 
 function persistBestEffort(context: string): void {
-	tryPersist(persist, context);
+	tryPersist(async () => {
+		await persist();
+	}, context);
 }
 
 refreshFromDisk(true);
@@ -262,6 +273,12 @@ export function updateUser(apiKey: string, patch: Partial<User>): User {
 	Object.assign(user, patch);
 	persistBestEffort("updateUser");
 	return user;
+}
+
+/** Deletes a user for good (account deletion). False when there is no such user. */
+export async function deleteUser(id: string): Promise<boolean> {
+	refreshFromDisk();
+	return (await persist((user) => user.id === id)) > 0;
 }
 
 export function addCredits(apiKey: string, usdCents: number): User {

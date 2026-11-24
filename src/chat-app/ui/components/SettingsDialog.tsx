@@ -76,6 +76,7 @@ export function SettingsDialog({
 	onPasskeyRemoved,
 	onExport,
 	onDeleteAll,
+	onAccountDeleted,
 }: {
 	open: boolean;
 	section: Section;
@@ -99,10 +100,40 @@ export function SettingsDialog({
 	onPasskeyRemoved: () => void;
 	onExport: () => void;
 	onDeleteAll: () => void;
+	/** The server deleted the account; the page clears this browser's copy. */
+	onAccountDeleted: () => void;
 }) {
 	const dialog = useRef<HTMLDialogElement>(null);
 	const [passkeys, setPasskeys] = useState<PasskeyInfo[] | null>(null);
 	const [passkeyError, setPasskeyError] = useState("");
+	const [confirmEmail, setConfirmEmail] = useState("");
+	const [deleting, setDeleting] = useState(false);
+	const [deleteError, setDeleteError] = useState("");
+	const confirmed =
+		Boolean(email) &&
+		confirmEmail.trim().toLowerCase() === email?.toLowerCase();
+
+	async function deleteAccount() {
+		setDeleting(true);
+		setDeleteError("");
+		try {
+			const response = await api("/chat/account/delete", {
+				confirmEmail: confirmEmail.trim(),
+			});
+			if (!response.ok) {
+				setDeleteError(
+					await errorText(response, "The account could not be deleted"),
+				);
+				return;
+			}
+			setConfirmEmail("");
+			onAccountDeleted();
+		} catch {
+			setDeleteError("The account could not be deleted; check your connection");
+		} finally {
+			setDeleting(false);
+		}
+	}
 	const [armed, setArmed] = useState<string | null>(null);
 	const [draft, setDraft] = useState(instructions);
 	const [saved, setSaved] = useState("");
@@ -309,6 +340,45 @@ export function SettingsDialog({
 									Sign out
 								</button>
 							</Row>
+							<Block>
+								<div className="font-medium">Delete account</div>
+								<p className={fine}>
+									Deletes your account for good: your email address, passkeys,
+									sign-in sessions and two-factor codes, and the chats saved in
+									this browser. Security and billing records keep only a random
+									account number, not your email address. Cancel a paid plan
+									first.
+								</p>
+								{email ? (
+									<div className="flex items-center gap-2 max-md:flex-wrap">
+										<input
+											className="h-[34px] min-w-0 flex-1 rounded-md border border-line-strong bg-field px-3 outline-none focus:border-fg"
+											type="email"
+											autoComplete="off"
+											placeholder={email}
+											aria-label="Type your email address to confirm"
+											value={confirmEmail}
+											onChange={(event) => setConfirmEmail(event.target.value)}
+										/>
+										<button
+											className={`${button} text-danger hover:border-danger`}
+											type="button"
+											disabled={!confirmed || deleting}
+											onClick={() => void deleteAccount()}
+										>
+											{deleting ? "Deleting…" : "Delete account"}
+										</button>
+									</div>
+								) : (
+									<p className={fine}>
+										This account has no email address to confirm with; contact
+										support to delete it.
+									</p>
+								)}
+								<div className="min-h-5 text-[13px] text-warn" role="alert">
+									{deleteError}
+								</div>
+							</Block>
 						</div>
 					) : null}
 					{section === "general" ? (

@@ -359,6 +359,7 @@ import {
 import {
 	preparePrivateOutboxArchive,
 	privateOutboxPublisher,
+	purgeExpiredPrivateOutboxArchive,
 } from "./private-outbox.js";
 import {
 	checkProbation,
@@ -434,6 +435,7 @@ import {
 	writeFeedbackOffchain,
 } from "./reputation-store.js";
 import { adminRouter } from "./routes/admin.js";
+import { createChatAccountRouter } from "./routes/chat-account.js";
 import { createChatBillingRouter } from "./routes/chat-billing.js";
 import { createChatLoginRouter } from "./routes/chat-login.js";
 import { createChatPasskeyRouter } from "./routes/chat-passkeys.js";
@@ -484,6 +486,7 @@ import type { AppVariables, HonoEnv } from "./types.js";
 import {
 	consumeRequestAuthoritative,
 	createEmailUserAuthoritative,
+	deleteUserAuthoritative,
 	emailVerificationForResendAuthoritative,
 	getUserByEmailAuthoritative,
 	getUserByIdAuthoritative,
@@ -11942,6 +11945,7 @@ const chatPasskeys: ChatPasskeyStore = {
 	listByUser: (userId) => passkeyBackend().listByUser(userId),
 	markUsed: (id, counter, at) => passkeyBackend().markUsed(id, counter, at),
 	remove: (userId, id) => passkeyBackend().remove(userId, id),
+	removeAllForUser: (userId) => passkeyBackend().removeAllForUser(userId),
 };
 app.use("/chat/passkeys", chatAccount);
 app.use("/chat/passkeys/*", chatAccount);
@@ -11995,6 +11999,22 @@ app.route(
 		braveEndpoint: BRAVE_SEARCH_ENDPOINT,
 		allowance: chatSearchAllowance,
 		timeoutMs: CHAT_SEARCH_TIMEOUT_MS,
+	}),
+);
+
+// Deleting the account: passkeys, then the account, then this browser's cookie.
+app.use("/chat/account/*", chatAccount);
+app.route(
+	"/chat",
+	createChatAccountRouter({
+		inOrganization: async (user) =>
+			(await listCustodyMemberships(undefined, `user:${user.id}`)).some(
+				(membership) => membership.status === "active",
+			),
+		removePasskeys: (userId) => chatPasskeys.removeAllForUser(userId),
+		deleteUser: deleteUserAuthoritative,
+		endSession: (c) =>
+			deleteCookie(c, DASHBOARD_COOKIE, { path: "/", secure: !DEV_MODE }),
 	}),
 );
 
@@ -12089,6 +12109,24 @@ if (isMainModule) {
 			chatPasskeyBackend = pgPasskeyStore(pool);
 			if (OUTBOX_LOCAL_ARCHIVE) {
 				await preparePrivateOutboxArchive(pool);
+				// Archived events leave once past their retention: at start, then daily.
+				const purgeArchive = () =>
+					purgeExpiredPrivateOutboxArchive(pool)
+						.then((purged) => {
+							if (purged)
+								logger.info(
+									{ purged },
+									"Purged private outbox archive rows past retention",
+								);
+						})
+						.catch((e: unknown) =>
+							logger.warn(
+								{ err: getErrorMessage(e) },
+								"Private outbox archive purge failed",
+							),
+						);
+				await purgeArchive();
+				setInterval(purgeArchive, 24 * 60 * 60 * 1_000).unref();
 				startUserOutboxDispatcher(pool, privateOutboxPublisher(pool, "user"));
 				startSecurityOutboxDispatcher(
 					pool,

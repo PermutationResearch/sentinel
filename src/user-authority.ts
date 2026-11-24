@@ -657,6 +657,54 @@ export async function updateUserAuthoritative(
 	});
 }
 
+export type DeleteUserResult =
+	| { deleted: true }
+	| { deleted: false; reason: "not_found" | "owns_proxy_tokens" };
+
+/**
+ * Deletes an account for good: the user row with its email and keys, and what
+ * only it owns (sign-in sessions, two-factor factors and recovery codes). The
+ * audit trail keeps the pseudonymous id, ending with a "deleted" event, for
+ * its legal retention. An account that owns proxy tokens is refused: those
+ * belong to an organization's API setup and are not removed here.
+ */
+export async function deleteUserAuthoritative(
+	userId: string,
+): Promise<DeleteUserResult> {
+	const pool = await authorityPool();
+	if (!pool)
+		return (await (await developmentFileStore()).deleteUser(userId))
+			? { deleted: true }
+			: { deleted: false, reason: "not_found" };
+	return withTransaction<DeleteUserResult>(pool, async (client) => {
+		const found = await client.query(
+			"SELECT id FROM rep_users WHERE id=$1 FOR UPDATE",
+			[userId],
+		);
+		if (!found.rows.length) return { deleted: false, reason: "not_found" };
+		const tokens = await client.query(
+			"SELECT 1 FROM rep_proxy_tokens WHERE owner_user_id=$1 LIMIT 1",
+			[userId],
+		);
+		if (tokens.rows.length)
+			return { deleted: false, reason: "owns_proxy_tokens" };
+		await client.query(
+			`DELETE FROM rep_mfa_recovery_codes WHERE factor_id IN
+			 (SELECT factor_id FROM rep_mfa_factors WHERE user_id=$1)`,
+			[userId],
+		);
+		await client.query("DELETE FROM rep_mfa_factors WHERE user_id=$1", [
+			userId,
+		]);
+		await client.query("DELETE FROM rep_auth_sessions WHERE user_id=$1", [
+			userId,
+		]);
+		await recordMutation(client, userId, "deleted", {});
+		await client.query("DELETE FROM rep_users WHERE id=$1", [userId]);
+		return { deleted: true };
+	});
+}
+
 export async function addCreditsAuthoritative(
 	apiKey: string,
 	usdCents: number,

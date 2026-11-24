@@ -19,7 +19,14 @@ import {
 	type PrivacyState,
 	type SecureConnection,
 } from "./lib/secure";
-import { loadChats, PREF, readPref, saveChats, writePref } from "./lib/storage";
+import {
+	chatsKey,
+	loadChats,
+	PREF,
+	readPref,
+	saveChats,
+	writePref,
+} from "./lib/storage";
 import { readReply } from "./lib/stream";
 import type {
 	Allowance,
@@ -474,9 +481,8 @@ export function App({ config }: { config: ChatConfig }) {
 		);
 	}
 
-	async function signOut() {
-		controller.current?.abort();
-		await api("/chat/session/logout", {});
+	/** Drops the signed-in account from the page and shows the sign-in view. */
+	function leave() {
 		setSettings((current) => ({ ...current, open: false }));
 		setOffer(false);
 		setAccount(null);
@@ -485,6 +491,31 @@ export function App({ config }: { config: ChatConfig }) {
 		setAllowance(null);
 		setInstructions("");
 		setView("auth");
+	}
+
+	async function signOut() {
+		controller.current?.abort();
+		await api("/chat/session/logout", {});
+		leave();
+	}
+
+	/** The server deleted the account, so its chats and choices leave this browser too. */
+	function accountDeleted() {
+		controller.current?.abort();
+		const key = account?.key;
+		leave();
+		if (key)
+			for (const pref of [
+				chatsKey(key),
+				`${PREF.instructions}:${key}`,
+				`${PREF.passkeyOffer}:${key}`,
+			])
+				writePref(pref, null);
+		toaster.show(async () => undefined, {
+			loading: "Deleting account",
+			success: ["Account deleted", "Its chats are gone from this browser too"],
+			error: "The account was deleted, but this page did not update",
+		});
 	}
 
 	const current = plans?.plans.find((plan) => plan.id === plans.current);
@@ -694,6 +725,7 @@ export function App({ config }: { config: ChatConfig }) {
 				}
 				onExport={exportChats}
 				onDeleteAll={deleteAll}
+				onAccountDeleted={accountDeleted}
 			/>
 			{/* The toast area lets the pointer through to the chat; only a toast itself takes it. */}
 			<div className="pointer-events-none fixed right-4 top-4 z-[60] w-[22rem] max-w-[calc(100vw-32px)]">

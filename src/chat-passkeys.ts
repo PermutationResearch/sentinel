@@ -39,6 +39,8 @@ export type ChatPasskeyStore = {
 	markUsed(id: string, counter: number, at: number): Promise<void>;
 	/** Removes one of this account's passkeys; false when it has no such passkey. */
 	remove(userId: string, id: string): Promise<boolean>;
+	/** Removes every passkey of this account (account deletion); returns how many. */
+	removeAllForUser(userId: string): Promise<number>;
 };
 
 /** Each account may keep this many passkeys. */
@@ -69,6 +71,15 @@ export function memoryPasskeyStore(): ChatPasskeyStore {
 			if (!found || found.userId !== userId) return false;
 			byId.delete(id);
 			return true;
+		},
+		async removeAllForUser(userId) {
+			let removed = 0;
+			for (const [id, passkey] of byId)
+				if (passkey.userId === userId) {
+					byId.delete(id);
+					removed += 1;
+				}
+			return removed;
 		},
 	};
 }
@@ -108,6 +119,17 @@ export function filePasskeyStore(file: string): ChatPasskeyStore {
 					const match = passkey.id === id && passkey.userId === userId;
 					if (match) removed = true;
 					return !match;
+				}),
+			);
+			return removed;
+		},
+		async removeAllForUser(userId) {
+			let removed = 0;
+			await change((all) =>
+				all.filter((passkey) => {
+					if (passkey.userId !== userId) return true;
+					removed += 1;
+					return false;
 				}),
 			);
 			return removed;
@@ -204,6 +226,13 @@ export function pgPasskeyStore(pool: Pool): ChatPasskeyStore {
 				[id, userId],
 			);
 			return result.rows.length > 0;
+		},
+		async removeAllForUser(userId) {
+			const result = await pool.query(
+				"DELETE FROM sentinel_chat_passkeys WHERE user_id = $1 RETURNING credential_id",
+				[userId],
+			);
+			return result.rows.length;
 		},
 	};
 }

@@ -137,7 +137,8 @@ const datasets = [
 			"src/compliance.ts",
 			"src/privacy/access-grants.ts",
 			"src/privacy/minimal-claims.ts",
-			// Private mode's append-only archive of user and security outbox events.
+			// Private mode's archive of user and security outbox events: unchangeable,
+			// purged once past this schedule (purgeExpiredPrivateOutboxArchive).
 			"src/private-outbox.ts",
 		],
 	},
