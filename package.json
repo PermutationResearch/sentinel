@@ -58,6 +58,8 @@
 		"report:ai-endpoint": "tsx scripts/generate-ai-endpoint-report.ts",
 		"probe:dry": "tsx tools/sentinel-probe.ts --dry-run",
 		"veilstream:corpus:generate": "python3 scripts/veilstream/generate_synthetic_privacy_corpus.py",
+		"veilstream:corpus:clean-sources": "python3 scripts/veilstream/build_clean_sources_corpus.py",
+		"veilstream:corpus:clean-sources:test": "python3 -m unittest discover -s test -p veilstream_clean_sources_test.py",
 		"veilstream:model:train": "python3 scripts/veilstream/train_ner.py",
 		"veilstream:model:export": "python3 scripts/veilstream/export_onnx.py",
 		"veilstream:model:quantize": "python3 scripts/veilstream/quantize_onnx.py",
