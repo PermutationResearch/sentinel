@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import test from "node:test";
 import { Hono } from "hono";
 import { createChatAllowance } from "../src/chat-allowance.js";
@@ -341,15 +343,36 @@ test("the encrypted page loads the verification code and promises only what hold
 	]);
 	assert.match(sealed, /data-encrypted="true" data-model="deepseek&quot;v4"/);
 	assert.match(plain, /data-encrypted="false" data-model=""/);
-	assert.match(sealed, /relays them without a key to read them/);
 	assert.doesNotMatch(
 		plain,
 		/without a key/,
 		"not claimed when it is not true",
 	);
-	assert.match(plain, /<div class="privacy" hidden>/);
-	assert.match(sealed, /id="privacy-checked"/);
-	assert.match(sealed, /id="privacy-limits"/);
+
+	// The app (src/chat-app/ui) words the privacy claim from data-encrypted,
+	// so the claim must sit behind that flag, in one place only.
+	const app = readdirSync("src/chat-app/ui", {
+		recursive: true,
+		encoding: "utf8",
+	})
+		.filter((file) => /\.tsx?$/.test(file))
+		.map((file) => readFileSync(join("src/chat-app/ui", file), "utf8"))
+		.join("\n");
+	assert.equal(
+		app.match(/without a key to read them/g)?.length,
+		1,
+		"the claim is made in one place",
+	);
+	assert.match(
+		app,
+		/config\.encrypted\s*\?\s*"[^"]*relays them without a key to read them/,
+		"claimed only when encryption is on",
+	);
+	assert.match(
+		app,
+		/privacy\.connection\.notChecked/,
+		"the page shows what the hardware check left out",
+	);
 });
 
 for (const [name, bundle] of [
