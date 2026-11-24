@@ -228,7 +228,20 @@ const STREET_ADDRESS = new RegExp(
 	String.raw`(?:(?<![\d.])\b(?:${UNIT},?[ \t]+)?\d{1,6}(?:\/\d{1,6})?[A-Za-z]?|\bNo\.[ \t]*\d{1,5}[A-Za-z]?,|\b${UNIT},)[ \t]+(?:${STREET_NAME_WORD}[ \t]+){1,7}${SUFFIX}${DIRECTION}(?:,?\s+${UNIT})?(?:,\s*(?:${PLACE_WORDS}|(?:${POSTCODE}|\d{4})\b)){0,3}(?:\s+${POSTCODE}\b)?`,
 	"gm",
 );
-const PHONE_EXTENSION = String.raw`(?:\s*(?:x|ext\.?)\s*\d{1,6})?`;
+const PHONE_EXTENSION = String.raw`(?:\s*(?:x|ext\.?|[Pp]oste)\s*\d{1,6})?`;
+// Québec and French formats: 4500, boul. Henri-Bourassa Est, app. 302, Montréal (Québec) H2B 1T4
+const FR_STREET_TYPE = String.raw`(?:[Rr]ue|[Bb]oul(?:evard)?\.?|[Aa]v(?:enue)?\.?|[Cc]h(?:emin)?\.?|[Rr]ang|[Mm]ont[ée]e|[Cc][ôo]te|[Cc]roissant|[Tt]errasse|[Pp]romenade|[Pp]lace|[Rr]oute|[Aa]utoroute|[Qq]uai|[Aa]ll[ée]e|[Ii]mpasse|[Rr]uelle|Calle)`;
+// A name word may end in an abbreviation's dot ("Ste. Rose") but not in a sentence's full stop.
+const FR_NAME_WORD = String.raw`\p{Lu}[\p{L}\p{N}'’-]*(?:\.(?=[ \t]+\p{Lu}))?`;
+const FR_PLACE_WORD = String.raw`\p{Lu}[\p{L}'’-]*(?![\p{L}\p{N}])`;
+const FR_UNIT = String.raw`(?:[Aa]pp(?:artement)?\.?|[Bb]ureau|[Ll]ocal|[Ss]uite|[Uu]nit[ée]|[Ll]ogement)[ \t]*#?[ \t]*[A-Za-z0-9-]{1,6}`;
+const CA_PROVINCE = String.raw`(?:\((?:Québec|Qc|QC|Ontario|Ont\.)\)|(?:QC|Qc|ON|NB|NS|PE|NL|MB|SK|AB|BC)(?![\p{L}\p{N}]))`;
+// Canadian postal codes use neither D, F, I, O, Q nor U, and no W or Z in first position.
+const CA_POSTCODE = String.raw`[ABCEGHJ-NPRSTVXY]\d[ABCEGHJ-NPRSTV-Z][ -]?\d[ABCEGHJ-NPRSTV-Z]\d`;
+const FR_ADDRESS = new RegExp(
+	String.raw`(?<![\p{L}\p{N}.,-])(?:\d{1,5}-)?\d{1,6}[A-Za-z]?,?[ \t]+${FR_STREET_TYPE}[ \t]+(?:(?:de|du|des|la|le)[ \t]+|[dl]['’]){0,2}${FR_NAME_WORD}(?:[ \t]+${FR_NAME_WORD}){0,4}(?:,?[ \t]*${FR_UNIT})?(?:,[ \t]*${FR_PLACE_WORD}(?:[ \t]+${FR_PLACE_WORD}){0,3})?(?:[ \t]*,?[ \t]*${CA_PROVINCE})?(?:[ \t]*,?[ \t]*${CA_POSTCODE}(?![\p{L}\p{N}]))?`,
+	"gu",
+);
 
 const PATTERNS: Pattern[] = [
 	{
@@ -291,9 +304,18 @@ const PATTERNS: Pattern[] = [
 		re: STREET_ADDRESS,
 	},
 	{
+		// Number first, street type next: 167 rue Paradis, 22, Boulevard Haussmann, 302-1234 rue
+		// Saint-Denis, then an optional unit, town, province and postal code.
 		label: "ADDRESS",
-		// Number first, street type next: 167 rue Paradis, 22, Boulevard Haussmann
-		re: /\b\d{1,6},?[ \t]+(?:[Rr]ue|Calle|[Bb]oulevard|[Aa]venue|[Qq]uai|[Cc]hemin|[Aa]llée|[Ii]mpasse)[ \t]+(?:(?:de|du|des|la|le)[ \t]+|[dl]')?\p{Lu}[\p{L}0-9'.-]+(?:[ \t]+\p{Lu}[\p{L}0-9'.-]+){0,4}\b/gu,
+		re: FR_ADDRESS,
+	},
+	{
+		// A Canadian postal code on its own: H3B 1A7
+		label: "ADDRESS",
+		re: new RegExp(
+			String.raw`(?<![\p{L}\p{N}])${CA_POSTCODE}(?![\p{L}\p{N}])`,
+			"gu",
+		),
 	},
 	{
 		// Street type first, number last: Rua da República 45, Ulitsa Tverskaya, 15, Jalan Sudirman No.45
@@ -332,7 +354,7 @@ const PATTERNS: Pattern[] = [
 	},
 	{
 		label: "DATE",
-		re: /\b\d{4}[-/]\d{1,2}[-/]\d{1,2}\b|\b\d{1,2}[-/]\d{1,2}[-/]\d{2,4}\b|\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+\d{1,2},?\s+\d{4}\b/gi,
+		re: /\b\d{4}[-/]\d{1,2}[-/]\d{1,2}\b|\b\d{1,2}[-/]\d{1,2}[-/]\d{2,4}\b|\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+\d{1,2},?\s+\d{4}\b|\b\d{1,2}(?:er)?\s+(?:janvier|f[ée]vrier|mars|avril|mai|juin|juillet|ao[ûu]t|septembre|octobre|novembre|d[ée]cembre)\s+\d{4}\b/giu,
 	},
 	{
 		label: "IP_ADDRESS",
@@ -349,46 +371,47 @@ const PATTERNS: Pattern[] = [
 	},
 ];
 
-// A cue ends at a non-letter, so "phone_number" and "account_number" count.
+// A cue ends at a non-letter, so "phone_number" and "account_number" count. French cues
+// (téléphone, compte, NAS) sit beside the English ones.
 const KEYED_FIELDS: KeyedField[] = [
 	{
 		label: "PHONE",
-		cue: /\b(?:phones?|telephone|tel|mobile|cell(?:phone)?|fax|whatsapp|call|contact|reach)(?![a-z])/gi,
+		cue: /\b(?:phones?|telephone|tel|mobile|cell(?:phone)?|fax|whatsapp|call|contact|reach|t[ée]l[ée]phone|t[ée]l|cellulaire|portable|t[ée]l[ée]copieur|joindre)(?!\p{L})/giu,
 		minDigits: 7,
 		maxDigits: 15,
 		clause: true,
 	},
 	{
 		label: "ACCOUNT_NUMBER",
-		cue: /\b(?:account|acct|iban)(?![a-z])/gi,
+		cue: /\b(?:account|acct|iban|compte|folio)(?!\p{L})/giu,
 		minDigits: 5,
 		maxDigits: 34,
 	},
 	{
 		// Not bare "account": "account balance is 1234.56" is no identifier.
 		label: "ACCOUNT_NUMBER",
-		cue: /\b(?:account|acct)\s*(?:number|num|no\.?|#|id)(?![a-z])/gi,
+		cue: /\b(?:account|acct)\s*(?:number|num|no\.?|#|id)(?![a-z])|\b(?:num[ée]ro|no|n°)\s+de\s+compte(?!\p{L})/giu,
 		minDigits: 5,
 		maxDigits: 34,
 		clause: true,
 	},
 	{
 		label: "SSN",
-		cue: /\b(?:ssns?|social\s+(?:security|insurance)|national\s+insurance|nino)(?![a-z])/gi,
+		cue: /\b(?:ssns?|social\s+(?:security|insurance)|national\s+insurance|nino|assurance\s+sociale)(?!\p{L})/giu,
 		minDigits: 6,
 		maxDigits: 11,
 		clause: true,
 	},
 	{
 		label: "SSN",
-		cue: /\bSINs?\b/g,
+		cue: /\b(?:SINs?|NAS)\b/g,
 		minDigits: 9,
 		maxDigits: 9,
 	},
 ];
 // What may sit between a cue and its value: "Account Number:", "SSN is", "| Phone |", "_number".
 const CUE_FILLER =
-	/(?:[\s"'*_|:#=()[\]>.,-]|(?:numbers?|num|nos?|ids?|is|are|was|were|of|at|on|me|us|via|details?)\b)*/iy;
+	/(?:[\s"'*_|:#=()[\]>.,-]|(?:numbers?|num|nos?|n°|ids?|is|are|was|were|of|at|on|me|us|via|details?|num[ée]ros?|est|sont|au)(?![\p{L}\p{N}]))*/iuy;
 const MAX_FILLER_CHARS = 40;
 // Up to six words, then the word that hands over the value: "… for this loan is", "… support team at".
 const CUE_CLAUSE =
@@ -396,6 +419,8 @@ const CUE_CLAUSE =
 const VALUE_TOKEN = String.raw`[+(]?[\p{L}\p{N}()]*\p{N}[\p{L}\p{N}()]*`;
 const KEYED_VALUE = new RegExp(`${VALUE_TOKEN}(?:[ .-]${VALUE_TOKEN})*`, "uy");
 const LIST_SEPARATOR = /\s*(?:[,;&/]|\band\b|\bor\b)\s*/iy;
+// "Solde du compte : 12 345,67 $" is an amount, not an account number.
+const MONEY_AFTER = /(?:[.,]\d{1,2})?\s*(?:\$|€|£)/y;
 const DATE_VALUE =
 	/^(?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4})$/;
 
@@ -403,7 +428,8 @@ export class RegexPiiDetector implements LocalPiiDetector {
 	readonly name = "regex";
 
 	detect(text: string): BrowserPiiSpan[] {
-		const spans: BrowserPiiSpan[] = [];
+		// Cue-word values go first: on an equal span "NAS : 046 454 286" stays an SSN, not a phone.
+		const spans = keyedSpans(text);
 
 		for (const { label, re, valid } of PATTERNS) {
 			re.lastIndex = 0;
@@ -419,7 +445,6 @@ export class RegexPiiDetector implements LocalPiiDetector {
 			}
 		}
 
-		spans.push(...keyedSpans(text));
 		return deduplicateSpans(spans);
 	}
 }
@@ -443,10 +468,12 @@ function keyedSpans(text: string): BrowserPiiSpan[] {
 				const value = KEYED_VALUE.exec(text);
 				if (!value) break;
 				const digits = digitCount(value[0]);
+				MONEY_AFTER.lastIndex = KEYED_VALUE.lastIndex;
 				if (
 					digits < minDigits ||
 					digits > maxDigits ||
-					DATE_VALUE.test(value[0])
+					DATE_VALUE.test(value[0]) ||
+					MONEY_AFTER.test(text)
 				)
 					break;
 				spans.push({

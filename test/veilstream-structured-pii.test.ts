@@ -160,6 +160,55 @@ test("structured-pii: headings, years and place names are not addresses", () => 
 	);
 });
 
+test("structured-pii: French cue words and Québec formats", () => {
+	assertFinds("Tél. : 514-555-0123 poste 234", [
+		"PHONE:514-555-0123 poste 234",
+	]);
+	assertFinds("Tél : 5145550123, cellulaire : 4385550199", [
+		"PHONE:5145550123",
+		"PHONE:4385550199",
+	]);
+	assertFinds("Mon NAS est 046 454 286.", ["SSN:046 454 286"]);
+	assertFinds("Numéro d'assurance sociale : 046-454-286", ["SSN:046-454-286"]);
+	assertFinds("Numéro de compte : 1234567 à la caisse", [
+		"ACCOUNT_NUMBER:1234567",
+	]);
+	assertFinds("Compte no 5512345, folio : 123456", [
+		"ACCOUNT_NUMBER:5512345",
+		"ACCOUNT_NUMBER:123456",
+	]);
+	assertFinds(
+		"Adresse : 1234, rue Sainte-Catherine Ouest, Montréal (Québec) H3B 1A7",
+		["ADDRESS:1234, rue Sainte-Catherine Ouest, Montréal (Québec) H3B 1A7"],
+	);
+	assertFinds("Livrer au 4500, boul. Henri-Bourassa Est, app. 302.", [
+		"ADDRESS:4500, boul. Henri-Bourassa Est, app. 302",
+	]);
+	assertFinds("Le syndicat est au 302-1234 rue Saint-Denis, Montréal", [
+		"ADDRESS:302-1234 rue Saint-Denis, Montréal",
+	]);
+	assertFinds("Chalet au 85, chemin du Lac-Écho, Prévost QC J0R 1T0", [
+		"ADDRESS:85, chemin du Lac-Écho, Prévost QC J0R 1T0",
+	]);
+	assertFinds("Ferme au 2250, rang Saint-Joseph, Sainte-Brigide", [
+		"ADDRESS:2250, rang Saint-Joseph, Sainte-Brigide",
+	]);
+	assertFinds("Code postal G1R 4S9 seulement", ["ADDRESS:G1R 4S9"]);
+	assertFinds("Né le 15 janvier 1984 à Laval", ["DATE:15 janvier 1984"]);
+});
+
+test("structured-pii: French amounts, article numbers and meeting notes are not identifiers", () => {
+	for (const text of [
+		"Le compte de taxes de 2024 est de 3 456,78 $.",
+		"Solde du compte : 12 345,67 $",
+		"Voir l'article 1072 du Code civil et la résolution 2024-03.",
+		"La réunion aura lieu le 15 à 19 h; 25 copropriétaires sur 76 étaient présents.",
+		"Le budget 2025 prévoit 125 000 $ pour la toiture.",
+	]) {
+		assert.deepEqual(found(text), [], `nothing expected in ${text}`);
+	}
+});
+
 test("structured-pii: long runs without an @ stay fast", () => {
 	const started = performance.now();
 	detector.detect(`blob ${"A".repeat(100_000)} end`);
