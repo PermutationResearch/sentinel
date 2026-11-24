@@ -206,29 +206,64 @@ def finalize_active(active: Optional[Entity]) -> Optional[Entity]:
     return active
 
 
-def decode_entities(
-    text: str,
+def token_predictions(
     encoded: Any,
     logits: np.ndarray,
     id2label: Dict[int, str],
-    thresholds: Dict[str, float],
-) -> List[Entity]:
+) -> List[Dict[str, Any]]:
+    """Best label and its probability for each real token, with the token's word id when known."""
     token_logits = np.asarray(logits)
     if token_logits.ndim == 3:
         token_logits = token_logits[0]
-
     offsets = encoded["offset_mapping"][0].tolist()
-    entities: List[Entity] = []
-    active: Optional[Entity] = None
+    word_ids = encoded.word_ids(0) if callable(getattr(encoded, "word_ids", None)) else None
 
+    predictions: List[Dict[str, Any]] = []
     for token_index, (start, end) in enumerate(offsets[: len(token_logits)]):
         if start == end:
             continue
-
         probs = softmax(token_logits[token_index])
         best = int(np.argmax(probs))
-        confidence = float(probs[best])
-        bio_label = model_label_to_canonical(id2label.get(best, "O"))
+        predictions.append(
+            {
+                "start": int(start),
+                "end": int(end),
+                "bioLabel": model_label_to_canonical(id2label.get(best, "O")),
+                "confidence": float(probs[best]),
+                "wordId": word_ids[token_index] if word_ids is not None else None,
+            }
+        )
+    return predictions
+
+
+def word_level_predictions(predictions: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Decode whole words: a word takes its first word piece's label and confidence and spans all its pieces.
+
+    Without word ids (wordId None) every token stays its own unit. The browser adapter
+    (model-artifacts/ort-token-classification-adapter.js) decodes the same way.
+    """
+    words: List[Dict[str, Any]] = []
+    for prediction in predictions:
+        word_id = prediction.get("wordId")
+        if word_id is not None and words and words[-1].get("wordId") == word_id:
+            words[-1]["end"] = prediction["end"]
+            continue
+        words.append(dict(prediction))
+    return words
+
+
+def decode_predictions(
+    text: str,
+    predictions: Iterable[Dict[str, Any]],
+    thresholds: Dict[str, float],
+) -> List[Entity]:
+    entities: List[Entity] = []
+    active: Optional[Entity] = None
+
+    for prediction in predictions:
+        start, end = int(prediction["start"]), int(prediction["end"])
+        confidence = float(prediction["confidence"])
+        bio_label = str(prediction["bioLabel"])
 
         if bio_label == "O":
             finalized = finalize_active(active)
@@ -271,6 +306,20 @@ def decode_entities(
         for entity in entities
         if is_meaningful_semantic_entity(entity)
     ]
+
+
+def decode_entities(
+    text: str,
+    encoded: Any,
+    logits: np.ndarray,
+    id2label: Dict[int, str],
+    thresholds: Dict[str, float],
+) -> List[Entity]:
+    return decode_predictions(
+        text,
+        word_level_predictions(token_predictions(encoded, logits, id2label)),
+        thresholds,
+    )
 
 
 def is_meaningful_semantic_entity(entity: Entity) -> bool:

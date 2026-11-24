@@ -13,23 +13,22 @@ import itertools
 import json
 import time
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Tuple
+from typing import Any, Dict, List, Tuple
 
-import numpy as np
 import onnxruntime as ort
 from transformers import AutoTokenizer
 
 from eval_ner_model import (
     DEFAULT_THRESHOLDS,
-    Entity,
+    decode_predictions,
     labels_from,
-    is_meaningful_semantic_entity,
     load_eval,
     load_labels,
     metric_triplet,
     normalize_entity,
-    softmax,
     span_key,
+    token_predictions,
+    word_level_predictions,
 )
 from pii_labels import model_label_to_canonical, split_bio
 
@@ -91,22 +90,7 @@ def cache_predictions(
         inference_started = time.perf_counter()
         logits = session.run(None, feeds)[0][0]
         inference_latencies.append((time.perf_counter() - inference_started) * 1000)
-        offsets = encoded["offset_mapping"][0].tolist()
-        predictions: List[TokenPrediction] = []
-
-        for token_index, (start, end) in enumerate(offsets[: len(logits)]):
-            if start == end:
-                continue
-            probs = softmax(np.asarray(logits[token_index]))
-            best = int(np.argmax(probs))
-            predictions.append(
-                {
-                    "start": int(start),
-                    "end": int(end),
-                    "bioLabel": model_label_to_canonical(id2label.get(best, "O")),
-                    "confidence": float(probs[best]),
-                }
-            )
+        predictions: List[TokenPrediction] = token_predictions(encoded, logits, id2label)
 
         expected = [
             entity
@@ -126,66 +110,6 @@ def cache_predictions(
     return cached, summary
 
 
-def finalize_active(active: Dict[str, Any] | None) -> Entity | None:
-    if active is None:
-        return None
-    confidences = active.pop("_tokenConfidences", [])
-    if confidences:
-        active["confidence"] = float(sum(confidences) / len(confidences))
-        active["minTokenConfidence"] = float(min(confidences))
-    return active
-
-
-def decode_from_predictions(
-    text: str,
-    predictions: Iterable[TokenPrediction],
-    thresholds: Dict[str, float],
-) -> List[Entity]:
-    entities: List[Entity] = []
-    active: Dict[str, Any] | None = None
-
-    for prediction in predictions:
-        bio_label = str(prediction["bioLabel"])
-        if bio_label == "O":
-            finalized = finalize_active(active)
-            if finalized:
-                entities.append(finalized)
-            active = None
-            continue
-
-        prefix, entity_label = split_bio(bio_label)
-        confidence = float(prediction["confidence"])
-        if confidence < thresholds.get(entity_label, 0.0):
-            finalized = finalize_active(active)
-            if finalized:
-                entities.append(finalized)
-            active = None
-            continue
-
-        start = int(prediction["start"])
-        end = int(prediction["end"])
-        if prefix == "B" or not active or active["label"] != entity_label:
-            finalized = finalize_active(active)
-            if finalized:
-                entities.append(finalized)
-            active = {
-                "label": entity_label,
-                "start": start,
-                "end": end,
-                "text": text[start:end],
-                "_tokenConfidences": [confidence],
-            }
-        else:
-            active["end"] = end
-            active["text"] = text[int(active["start"]) : end]
-            active["_tokenConfidences"].append(confidence)
-
-    finalized = finalize_active(active)
-    if finalized:
-        entities.append(finalized)
-    return [entity for entity in entities if is_meaningful_semantic_entity(entity)]
-
-
 def evaluate(cached: List[CachedRow], thresholds: Dict[str, float]) -> Dict[str, Any]:
     exact_matched_total = 0
     expected_total = 0
@@ -195,7 +119,7 @@ def evaluate(cached: List[CachedRow], thresholds: Dict[str, float]) -> Dict[str,
     for row in cached:
         text = str(row["text"])
         expected = list(row["expected"])
-        predicted = decode_from_predictions(text, row["predictions"], thresholds)
+        predicted = decode_predictions(text, word_level_predictions(row["predictions"]), thresholds)
         expected_keys = {span_key(entity) for entity in expected}
         predicted_keys = {span_key(entity) for entity in predicted}
         exact_matched_total += len(expected_keys & predicted_keys)

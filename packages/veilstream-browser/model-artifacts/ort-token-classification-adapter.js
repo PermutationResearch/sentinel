@@ -32,7 +32,7 @@ export async function createDetector(manifest) {
 			}
 			const outputs = await session.run(feeds);
 			const logits = outputs.logits || outputs[Object.keys(outputs)[0]];
-			return decodeSpans(text, logits, encoded.offsets, labels, thresholds);
+			return decodeSpans(text, logits, encoded.offsets, labels, thresholds, encoded.wordIds);
 		},
 		destroy() {
 			session.release?.();
@@ -81,7 +81,7 @@ async function loadLabels(manifest) {
 	return normalizeLabels(manifest.id2label || manifest.labels || {});
 }
 
-function normalizeLabels(labels) {
+export function normalizeLabels(labels) {
 	if (Array.isArray(labels)) {
 		return labels.map((label) => normalizeLabel(label));
 	}
@@ -91,13 +91,15 @@ function normalizeLabels(labels) {
 	return entries.map(([, label]) => label);
 }
 
+// Idempotent: labels pass through it twice (when loaded and again in splitBio), so it
+// must only rename the bare short forms, never "PERSON" -> "PERSONSON".
 function normalizeLabel(label) {
 	return String(label)
-		.replace("PER", "PERSON")
-		.replace("LOC", "LOCATION");
+		.replace(/(^|-)PER$/, "$1PERSON")
+		.replace(/(^|-)LOC$/, "$1LOCATION");
 }
 
-function normalizeThresholds(thresholds) {
+export function normalizeThresholds(thresholds) {
 	const out = {};
 	for (const [label, value] of Object.entries(thresholds)) {
 		const normalized = normalizeLabel(label).replace(/^B-/, "").replace(/^I-/, "");
@@ -248,12 +250,23 @@ function tensor(ort, values, dims) {
 	return new ort.Tensor("int32", Int32Array.from(values), dims);
 }
 
-function decodeSpans(text, logits, offsets, labels, thresholds) {
+// Decodes whole words when wordIds are given: a word takes its first word piece's
+// label and confidence and spans all its pieces, as word_level_predictions() does in
+// scripts/veilstream/eval_ner_model.py. Without wordIds every token is its own unit.
+export function decodeSpans(text, logits, offsets, labels, thresholds, wordIds) {
 	const dims = logits.dims;
 	const sequenceLength = dims[1];
 	const labelCount = dims[2];
-	const predictions = [];
+	const units = [];
 	for (let tokenIndex = 0; tokenIndex < sequenceLength; tokenIndex++) {
+		const [start, end] = offsets[tokenIndex] || [0, 0];
+		if (start === end) continue;
+		const wordId = wordIds ? (wordIds[tokenIndex] ?? null) : null;
+		const previous = units[units.length - 1];
+		if (wordId !== null && previous && previous.wordId === wordId) {
+			previous.end = end;
+			continue;
+		}
 		let best = 0;
 		let bestScore = Number.NEGATIVE_INFINITY;
 		for (let labelIndex = 0; labelIndex < labelCount; labelIndex++) {
@@ -265,15 +278,12 @@ function decodeSpans(text, logits, offsets, labels, thresholds) {
 		}
 		const label = labels[best] || "O";
 		const confidence = softmaxConfidence(logits.data, tokenIndex, labelCount, best);
-		predictions.push({ label, confidence });
+		units.push({ start, end, label, confidence, wordId });
 	}
 
 	const spans = [];
 	let active = null;
-	for (let i = 0; i < predictions.length; i++) {
-		const [start, end] = offsets[i] || [0, 0];
-		if (start === end) continue;
-		const { label, confidence } = predictions[i];
+	for (const { start, end, label, confidence } of units) {
 		if (label === "O") {
 			if (active) spans.push(finalizeSpan(active));
 			active = null;
