@@ -129,6 +129,16 @@ const datasets = [
 		sourceModules: ["src/research-desk-tokens.ts"],
 	},
 	{
+		id: "research_oauth_grants",
+		description:
+			"Apps signed in to the hosted Research MCP with OAuth: the account, the app's client id and name, and hashes of its access and refresh tokens",
+		storage: ["postgresql"],
+		defaultClassification: "confidential",
+		purposes: SECURITY,
+		retention: { kind: "account_lifecycle", postClosureDays: 0 },
+		sourceModules: ["src/research-oauth.ts"],
+	},
+	{
 		id: "research_credit_ledger",
 		description:
 			"Research Chat prepaid balances, purchases, per-call charges with their token counts, and in-flight holds",
