@@ -11,6 +11,7 @@ import {
 	getUserByStripeAuthoritative,
 	updateUserAuthoritative,
 } from "./user-authority.js";
+import type { User } from "./user-types.js";
 
 // ─── Stripe (lazy — loaded after dotenv) ─────────────────────────────────────
 
@@ -260,13 +261,189 @@ export async function createCreditTopupCheckout(
 	return { url: session.url, sessionId: session.id };
 }
 
+/**
+ * Research Chat credits: a one-time payment, credited to the account's research
+ * ledger by the webhook once Stripe reports it paid.
+ */
+export async function createResearchCreditCheckout(
+	user: Pick<User, "id" | "email" | "stripeCustomerId">,
+	usdAmount: number,
+	successUrl: string,
+	cancelUrl: string,
+) {
+	if (!Number.isSafeInteger(usdAmount) || usdAmount <= 0)
+		throw new Error("The amount must be a whole number of dollars");
+	const session = await getStripe().checkout.sessions.create({
+		mode: "payment",
+		payment_method_types: stripePaymentMethodTypes(),
+		line_items: [
+			{
+				price_data: {
+					currency: "usd",
+					product_data: { name: `Research Chat credits — $${usdAmount}` },
+					unit_amount: usdAmount * 100,
+				},
+				quantity: 1,
+			},
+		],
+		client_reference_id: user.id,
+		customer_email: user.stripeCustomerId
+			? undefined
+			: (user.email ?? undefined),
+		customer: user.stripeCustomerId ?? undefined,
+		success_url: `${successUrl}?session_id={CHECKOUT_SESSION_ID}`,
+		cancel_url: cancelUrl,
+		metadata: {
+			userId: user.id,
+			usdAmount: String(usdAmount),
+			type: "research_topup",
+		},
+	});
+	return { url: session.url, sessionId: session.id };
+}
+
 // ─── Stripe webhook ───────────────────────────────────────────────────────────
+
+export type CheckoutFulfilmentHooks = {
+	/**
+	 * Credits a paid Research Chat top-up. It must change the balance once per
+	 * Checkout Session, however often it is called with the same id.
+	 */
+	researchTopup?: (
+		userId: string,
+		usdCents: number,
+		checkoutSessionId: string,
+	) => Promise<unknown>;
+};
 
 function isLikelyUserId(id: string): boolean {
 	return /^[a-fA-F0-9]{16}$/.test(id.trim());
 }
 
-export async function handleWebhook(rawBody: string, signature: string) {
+/** The whole dollars a one-time top-up paid, or null when it does not add up. */
+function paidTopupCents(session: Stripe.Checkout.Session): number | null {
+	const dollars = Number(session.metadata?.usdAmount);
+	if (!Number.isSafeInteger(dollars) || dollars <= 0) return null;
+	const cents = dollars * 100;
+	// What Stripe charged before tax must be what the account is credited.
+	if (
+		typeof session.amount_subtotal === "number" &&
+		session.amount_subtotal !== cents
+	)
+		return null;
+	return cents;
+}
+
+/**
+ * Applies a completed Checkout Session. Stripe can deliver the same notice more
+ * than once, and a delayed payment method (a bank debit) sends
+ * `checkout.session.completed` unpaid, then
+ * `checkout.session.async_payment_succeeded` once the money arrives. So
+ * one-time payments are credited only when `payment_status` is "paid", and
+ * each Checkout Session is credited once.
+ */
+export async function fulfilCheckoutSession(
+	session: Stripe.Checkout.Session,
+	eventType:
+		| "checkout.session.completed"
+		| "checkout.session.async_payment_succeeded",
+	hooks: CheckoutFulfilmentHooks = {},
+): Promise<void> {
+	const userId = session.metadata?.userId ?? session.client_reference_id ?? "";
+	const type = session.metadata?.type;
+	const correlation = {
+		sentinelDecisionId: session.metadata?.sentinelDecisionId,
+		reasonCodes: session.metadata?.reasonCodes,
+		tenantId: session.metadata?.tenantId,
+	};
+	if (
+		correlation.sentinelDecisionId ||
+		correlation.reasonCodes ||
+		correlation.tenantId
+	) {
+		logger.info(
+			{
+				type: "sentinel.billing.correlation",
+				stripeEvent: eventType,
+				checkoutSessionId: session.id,
+				...correlation,
+			},
+			"Billing correlation",
+		);
+	}
+
+	if (!isLikelyUserId(userId)) {
+		logger.warn(
+			{
+				type: "sentinel.billing.invalid_user_ref",
+				stripeEvent: eventType,
+				checkoutSessionId: session.id,
+			},
+			"Invalid internal user reference in billing",
+		);
+		return;
+	}
+	const user = await getUserByIdAuthoritative(userId);
+	if (!user) {
+		logger.warn(
+			{
+				type: "sentinel.billing.unknown_user_ref",
+				stripeEvent: eventType,
+				checkoutSessionId: session.id,
+			},
+			"Unknown internal user reference in billing",
+		);
+		return;
+	}
+
+	if (type === "subscription") {
+		if (eventType !== "checkout.session.completed") return;
+		const planId = (session.metadata?.planId ?? "builder") as PlanId;
+		await updateUserAuthoritative(user.apiKey, {
+			plan: planId,
+			stripeCustomerId: session.customer as string,
+			stripeSubscriptionId: session.subscription as string,
+			readsUsed: 0,
+			writesUsed: 0,
+			billingCycleStart: new Date().toISOString(),
+		});
+		return;
+	}
+	if (type !== "topup" && type !== "research_topup") return;
+	if (session.payment_status !== "paid") return;
+	const cents = paidTopupCents(session);
+	if (cents === null) {
+		logger.warn(
+			{
+				type: "sentinel.billing.topup_amount_mismatch",
+				stripeEvent: eventType,
+				checkoutSessionId: session.id,
+			},
+			"Top-up amount does not match what Stripe charged",
+		);
+		return;
+	}
+	if (type === "topup") {
+		await addCreditsAuthoritative(user.apiKey, cents, {
+			fulfilmentRef: session.id,
+		});
+	} else {
+		// Thrown, not skipped: the webhook then fails and Stripe retries it.
+		if (!hooks.researchTopup)
+			throw new Error("Research Chat credits are not ready yet");
+		await hooks.researchTopup(user.id, cents, session.id);
+	}
+	if (typeof session.customer === "string")
+		await updateUserAuthoritative(user.apiKey, {
+			stripeCustomerId: session.customer,
+		});
+}
+
+export async function handleWebhook(
+	rawBody: string,
+	signature: string,
+	hooks: CheckoutFulfilmentHooks = {},
+) {
 	if (DEV_MODE) return { handled: true, event: "dev_mock" };
 
 	const event = getStripe().webhooks.constructEvent(
@@ -276,73 +453,13 @@ export async function handleWebhook(rawBody: string, signature: string) {
 	);
 
 	switch (event.type) {
-		case "checkout.session.completed": {
-			const session = event.data.object as Stripe.Checkout.Session;
-			const userId =
-				session.metadata?.userId ?? session.client_reference_id ?? "";
-			const type = session.metadata?.type;
-			const correlation = {
-				sentinelDecisionId: session.metadata?.sentinelDecisionId,
-				reasonCodes: session.metadata?.reasonCodes,
-				tenantId: session.metadata?.tenantId,
-			};
-			if (
-				correlation.sentinelDecisionId ||
-				correlation.reasonCodes ||
-				correlation.tenantId
-			) {
-				logger.info(
-					{
-						type: "sentinel.billing.correlation",
-						stripeEvent: event.type,
-						checkoutSessionId: session.id,
-						...correlation,
-					},
-					"Billing correlation",
-				);
-			}
-
-			if (!isLikelyUserId(userId)) {
-				logger.warn(
-					{
-						type: "sentinel.billing.invalid_user_ref",
-						stripeEvent: event.type,
-						checkoutSessionId: session.id,
-					},
-					"Invalid internal user reference in billing",
-				);
-				break;
-			}
-			const user = await getUserByIdAuthoritative(userId);
-			if (!user) {
-				logger.warn(
-					{
-						type: "sentinel.billing.unknown_user_ref",
-						stripeEvent: event.type,
-						checkoutSessionId: session.id,
-					},
-					"Unknown internal user reference in billing",
-				);
-				break;
-			}
-
-			if (type === "subscription") {
-				const planId = (session.metadata?.planId ?? "builder") as PlanId;
-				await updateUserAuthoritative(user.apiKey, {
-					plan: planId,
-					stripeCustomerId: session.customer as string,
-					stripeSubscriptionId: session.subscription as string,
-					readsUsed: 0,
-					writesUsed: 0,
-					billingCycleStart: new Date().toISOString(),
-				});
-			} else if (type === "topup") {
-				const cents = Number(session.metadata?.usdAmount ?? 0) * 100;
-				await addCreditsAuthoritative(user.apiKey, cents);
-				await updateUserAuthoritative(user.apiKey, {
-					stripeCustomerId: session.customer as string,
-				});
-			}
+		case "checkout.session.completed":
+		case "checkout.session.async_payment_succeeded": {
+			await fulfilCheckoutSession(
+				event.data.object as Stripe.Checkout.Session,
+				event.type,
+				hooks,
+			);
 			break;
 		}
 

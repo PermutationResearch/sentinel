@@ -735,15 +735,51 @@ export async function deleteUserAuthoritative(
 	});
 }
 
+/** Payments already credited by a development server without a database. */
+const developmentFulfilments = new Set<string>();
+
+/**
+ * Adds prepaid credits. With `fulfilmentRef` (a Stripe Checkout Session id),
+ * the same payment is credited once however often its notice arrives: the
+ * reference is recorded in the same transaction as the credit.
+ */
 export async function addCreditsAuthoritative(
 	apiKey: string,
 	usdCents: number,
+	options: { fulfilmentRef?: string } = {},
 ): Promise<User> {
 	if (!Number.isSafeInteger(usdCents) || usdCents <= 0)
 		throw new Error("Credit amount must be a positive integer number of cents");
+	const ref = options.fulfilmentRef;
 	const pool = await authorityPool();
-	if (!pool) return (await developmentFileStore()).addCredits(apiKey, usdCents);
+	if (!pool) {
+		const store = await developmentFileStore();
+		if (ref && developmentFulfilments.has(ref)) {
+			const user = store.getUserByKey(apiKey);
+			if (!user) throw new Error("User not found");
+			return user;
+		}
+		const user = store.addCredits(apiKey, usdCents);
+		if (ref) developmentFulfilments.add(ref);
+		return user;
+	}
 	return withTransaction(pool, async (client) => {
+		if (ref) {
+			const claimed = await client.query(
+				`INSERT INTO rep_stripe_fulfilments (checkout_session_id, api_key_hash)
+				 VALUES ($1, $2) ON CONFLICT (checkout_session_id) DO NOTHING
+				 RETURNING checkout_session_id`,
+				[ref, userApiKeyLookupHash(apiKey)],
+			);
+			if (!claimed.rows.length) {
+				const existing = await client.query<UserRow>(
+					`SELECT ${USER_COLUMNS} FROM rep_users WHERE api_key_hash=$1`,
+					[userApiKeyLookupHash(apiKey)],
+				);
+				if (!existing.rows[0]) throw new Error("User not found");
+				return rowToUser(existing.rows[0]);
+			}
+		}
 		const updated = await client.query<UserRow>(
 			`UPDATE rep_users SET credits_cents=credits_cents+$2
 			 WHERE api_key_hash=$1 RETURNING ${USER_COLUMNS}`,

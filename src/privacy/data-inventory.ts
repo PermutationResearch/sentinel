@@ -119,6 +119,26 @@ const datasets = [
 		],
 	},
 	{
+		id: "research_desk_tokens",
+		description:
+			"Hashes of the tokens a Research Chat desk uses to reach the model proxy",
+		storage: ["postgresql"],
+		defaultClassification: "confidential",
+		purposes: SECURITY,
+		retention: { kind: "account_lifecycle", postClosureDays: 0 },
+		sourceModules: ["src/research-desk-tokens.ts"],
+	},
+	{
+		id: "research_credit_ledger",
+		description:
+			"Research Chat prepaid balances, purchases, per-call charges with their token counts, and in-flight holds",
+		storage: ["postgresql"],
+		defaultClassification: "regulated",
+		purposes: ["billing", "audit_and_disputes"],
+		retention: { kind: "legal_schedule", scheduleId: "payment_records" },
+		sourceModules: ["src/research-credits.ts"],
+	},
+	{
 		id: "veilstream_reversible_vaults",
 		description:
 			"Short-lived reversible mappings used for local pseudonymization",
