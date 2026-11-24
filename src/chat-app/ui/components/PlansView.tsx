@@ -195,7 +195,9 @@ export function PlansView({
 				<p className="m-0 mt-4 text-center text-xs leading-snug text-muted-foreground">
 					{plans?.devMode
 						? "Development mode: choosing a plan switches it at once, with no payment."
-						: "Payment is handled by Stripe. Your chats are not linked to your payment and stay encrypted."}
+						: encrypted
+							? "Payment is handled by Stripe. Your chats are not linked to your payment and stay encrypted."
+							: "Payment is handled by Stripe. Your chats are not linked to your payment."}
 				</p>
 				<div className="min-h-5 pt-1 text-[13px] text-warn" role="alert">
 					{error}

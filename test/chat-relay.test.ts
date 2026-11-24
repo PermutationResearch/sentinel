@@ -349,8 +349,8 @@ test("the encrypted page loads the verification code and promises only what hold
 		"not claimed when it is not true",
 	);
 
-	// The app (src/chat-app/ui) words the privacy claim from data-encrypted,
-	// so the claim must sit behind that flag, in one place only.
+	// The app (src/chat-app/ui) words its privacy claims from data-encrypted,
+	// so each claim must sit behind that flag, in one place only.
 	const app = readdirSync("src/chat-app/ui", {
 		recursive: true,
 		encoding: "utf8",
@@ -358,16 +358,18 @@ test("the encrypted page loads the verification code and promises only what hold
 		.filter((file) => /\.tsx?$/.test(file))
 		.map((file) => readFileSync(join("src/chat-app/ui", file), "utf8"))
 		.join("\n");
-	assert.equal(
-		app.match(/without a key to read them/g)?.length,
-		1,
-		"the claim is made in one place",
-	);
-	assert.match(
-		app,
-		/config\.encrypted\s*\?\s*"[^"]*relays them without a key to read them/,
-		"claimed only when encryption is on",
-	);
+	for (const claim of ["without a key to read them", "stay encrypted"]) {
+		assert.equal(
+			app.split(claim).length - 1,
+			1,
+			`"${claim}" is said in one place`,
+		);
+		assert.match(
+			app,
+			new RegExp(`encrypted\\s*\\?\\s*"[^"]*${claim}`),
+			`"${claim}" is said only when encryption is on`,
+		);
+	}
 	assert.match(
 		app,
 		/privacy\.connection\.notChecked/,
