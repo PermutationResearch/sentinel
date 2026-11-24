@@ -84,6 +84,17 @@ false-positive checks. Labels in these sources are synthetic and partly noisy: s
 "email" values are phrases such as "Beneficiary Email", and most card and IBAN numbers
 fail their checksums, so the pattern lane does not require checksums.
 
+For French, `--language France` builds the set from the French test rows of Gretel
+synthetic PII finance multilingual (Apache-2.0) instead, written to
+`structured-pii-benchmark-france.jsonl`; its IBAN and BBAN values count as account numbers.
+
+```bash
+npm run veilstream:structured:build -- --language France
+npm run veilstream:structured:eval -- \
+  --file data/veilstream/structured/structured-pii-benchmark-france.jsonl \
+  --report data/veilstream/structured/reports/strict-france-regex.json
+```
+
 The corpus file is intentionally human-readable JSONL:
 
 ```json

@@ -220,26 +220,39 @@ const DIRECTION = String.raw`(?:[ \t]+(?:N|S|E|W|NE|NW|SE|SW|North|South|East|We
 const UNIT = String.raw`(?:(?:Apt\.?|Apartment|Suite|Ste\.?|Unit|Flat|Studio|Level|Floor|Fl\.?|Room|Rm\.?|Building|Bldg\.?)\s*#?|#\s*)[A-Za-z0-9-]{1,8}`;
 // A dot only inside an abbreviation followed by more of the name ("St. Bethanymouth"), so a
 // sentence's full stop stays out of the span.
-const PLACE_WORD = String.raw`[A-Z][A-Za-z'-]*(?:\.(?=[ \t]+[A-Z]))?`;
+// A whole word only: "HX1 4UJ" is a postcode, not the town "HX", and "Montréal" is not "Montr".
+const PLACE_WORD = String.raw`\p{Lu}[\p{L}'-]*(?:\.(?=[ \t]+\p{Lu}))?(?![\p{L}\p{N}'-])`;
 const PLACE_WORDS = String.raw`${PLACE_WORD}(?:[ \t]+${PLACE_WORD}){0,3}`;
-const POSTCODE = String.raw`(?:\d{5}(?:-\d{4})?|[A-Z]\d[A-Z][ -]?\d[A-Z]\d)`;
+// US ZIP, Canadian and UK (HX1 4UJ, SW1A 1AA) postcodes.
+const POSTCODE = String.raw`(?:\d{5}(?:-\d{4})?|[A-Z]\d[A-Z][ -]?\d[A-Z]\d|[A-Z]{1,2}\d[A-Z\d]? ?\d[A-Z]{2})`;
+const COUNTRY = String.raw`(?:USA|U\.S\.A\.|United States|UK|United Kingdom|Canada|Australia|France|Belgique|Suisse|Deutschland|Germany)(?![\p{L}\p{N}])`;
 const STREET_ADDRESS = new RegExp(
 	// Street names stay on one line: a phone number's last digits are no house number for the next line.
-	String.raw`(?:(?<![\d.])\b(?:${UNIT},?[ \t]+)?\d{1,6}(?:\/\d{1,6})?[A-Za-z]?|\bNo\.[ \t]*\d{1,5}[A-Za-z]?,|\b${UNIT},)[ \t]+(?:${STREET_NAME_WORD}[ \t]+){1,7}${SUFFIX}${DIRECTION}(?:,?\s+${UNIT})?(?:,\s*(?:${PLACE_WORDS}|(?:${POSTCODE}|\d{4})\b)){0,3}(?:\s+${POSTCODE}\b)?`,
-	"gm",
+	String.raw`(?:(?<![\d.])\b(?:${UNIT},?[ \t]+)?\d{1,6}(?:\/\d{1,6})?[A-Za-z]?|\bNo\.[ \t]*\d{1,5}[A-Za-z]?,|\b${UNIT},)[ \t]+(?:${STREET_NAME_WORD}[ \t]+){1,7}${SUFFIX}${DIRECTION}(?:,?\s+${UNIT})?(?:,\s*(?:${PLACE_WORDS}|(?:${POSTCODE}|\d{4})\b)){0,3}(?:\s+${POSTCODE}\b(?:,[ \t]*${COUNTRY})?)?`,
+	"gmu",
+);
+// "-pad" stays out: "Launchpad 2" and "Keypad 5" are no streets.
+// A bare "-ring" stays out too ("During 2020", "Spring 2024"); "Theodor-Heuss-Ring 1" counts.
+const ONE_WORD_STREET_NAME = String.raw`\p{Lu}[\p{L}-]*?(?:gatan|vägen|gränd|torget|stigen|gade|vej|veien|gata|straat|gracht|weg|laan|dreef|baan|steeg|kade|singel|plein|dijk|strasse|straße|gasse|platz|[Aa]llee|str\.|-(?:Ring|Platz|Weg|Gasse|Straße|Strasse))`;
+const HOUSE_NUMBER = String.raw`\d{1,5}(?:\/\d{1,3})?[a-z]?`;
+// A town is no town when a house number follows it: "Linkestr. 92, Theodor-Heuss-Ring 1".
+const ONE_WORD_STREET = new RegExp(
+	String.raw`(?<![\p{L}\p{N}])(?:${ONE_WORD_STREET_NAME}[ \t]+${HOUSE_NUMBER}|${HOUSE_NUMBER}[ \t]+${ONE_WORD_STREET_NAME})(?![\p{L}\p{N}])(?:,?[ \t]*${UNIT})?(?:,[ \t]*(?:${POSTCODE}|\d{3} \d{2}|\d{4,5})(?![\p{L}\p{N}])(?:[ \t]+${PLACE_WORDS})?)?(?:,[ \t]*${PLACE_WORDS}(?![ \t]*\d))?|\b\d{1,5}\s+\p{Lu}\p{Ll}+-(?:ro|gil|daero)\b`,
+	"gu",
 );
 const PHONE_EXTENSION = String.raw`(?:\s*(?:x|ext\.?|[Pp]oste)\s*\d{1,6})?`;
-// Québec and French formats: 4500, boul. Henri-Bourassa Est, app. 302, Montréal (Québec) H2B 1T4
+// French and Québec formats: 51 Rue du Four, 75006 Paris; 4500, boul. Henri-Bourassa Est, app. 302,
+// Montréal (Québec) H2B 1T4
 const FR_STREET_TYPE = String.raw`(?:[Rr]ue|[Bb]oul(?:evard)?\.?|[Aa]v(?:enue)?\.?|[Cc]h(?:emin)?\.?|[Rr]ang|[Mm]ont[ée]e|[Cc][ôo]te|[Cc]roissant|[Tt]errasse|[Pp]romenade|[Pp]lace|[Rr]oute|[Aa]utoroute|[Qq]uai|[Aa]ll[ée]e|[Ii]mpasse|[Rr]uelle|Calle)`;
 // A name word may end in an abbreviation's dot ("Ste. Rose") but not in a sentence's full stop.
 const FR_NAME_WORD = String.raw`\p{Lu}[\p{L}\p{N}'’-]*(?:\.(?=[ \t]+\p{Lu}))?`;
-const FR_PLACE_WORD = String.raw`\p{Lu}[\p{L}'’-]*(?![\p{L}\p{N}])`;
-const FR_UNIT = String.raw`(?:[Aa]pp(?:artement)?\.?|[Bb]ureau|[Ll]ocal|[Ss]uite|[Uu]nit[ée]|[Ll]ogement)[ \t]*#?[ \t]*[A-Za-z0-9-]{1,6}`;
+const FR_PLACE_WORD = String.raw`\p{Lu}[\p{L}'’-]*(?![\p{L}\p{N}'’-])`;
+const FR_UNIT = String.raw`(?:[Aa]pp(?:artement)?\.?|[Aa]pt\.?|[Bb]ureau|[Ll]ocal|[Ss]uite|[Uu]nit[ée]|[Ll]ogement)[ \t]*#?[ \t]*[A-Za-z0-9-]{1,6}`;
 const CA_PROVINCE = String.raw`(?:\((?:Québec|Qc|QC|Ontario|Ont\.)\)|(?:QC|Qc|ON|NB|NS|PE|NL|MB|SK|AB|BC)(?![\p{L}\p{N}]))`;
 // Canadian postal codes use neither D, F, I, O, Q nor U, and no W or Z in first position.
 const CA_POSTCODE = String.raw`[ABCEGHJ-NPRSTVXY]\d[ABCEGHJ-NPRSTV-Z][ -]?\d[ABCEGHJ-NPRSTV-Z]\d`;
 const FR_ADDRESS = new RegExp(
-	String.raw`(?<![\p{L}\p{N}.,-])(?:\d{1,5}-)?\d{1,6}[A-Za-z]?,?[ \t]+${FR_STREET_TYPE}[ \t]+(?:(?:de|du|des|la|le)[ \t]+|[dl]['’]){0,2}${FR_NAME_WORD}(?:[ \t]+${FR_NAME_WORD}){0,4}(?:,?[ \t]*${FR_UNIT})?(?:,[ \t]*${FR_PLACE_WORD}(?:[ \t]+${FR_PLACE_WORD}){0,3})?(?:[ \t]*,?[ \t]*${CA_PROVINCE})?(?:[ \t]*,?[ \t]*${CA_POSTCODE}(?![\p{L}\p{N}]))?`,
+	String.raw`(?<![\p{L}\p{N}.,-])(?:\d{1,5}-)?\d{1,6}[A-Za-z]?,?[ \t]+${FR_STREET_TYPE}[ \t]+(?:(?:de|du|des|la|le)[ \t]+|[dl]['’]){0,2}${FR_NAME_WORD}(?:[ \t]+(?:(?:de|du|des|la|le|et|sur|aux?)[ \t]+|[dl]['’])?${FR_NAME_WORD}){0,4}(?:,?[ \t]*${FR_UNIT})?(?:,?\s*\d{5},?[ \t]+${FR_PLACE_WORD}(?:[ \t-]+${FR_PLACE_WORD}){0,3}(?:[ \t]+CEDEX(?:[ \t]+\d{1,2})?)?)?(?:,[ \t]*${FR_PLACE_WORD}(?:[ \t]+${FR_PLACE_WORD}){0,3})?(?:[ \t]*,?[ \t]*${CA_PROVINCE})?(?:[ \t]*,?[ \t]*${CA_POSTCODE}(?![\p{L}\p{N}]))?(?:,[ \t]*${COUNTRY})?`,
 	"gu",
 );
 
@@ -320,7 +333,10 @@ const PATTERNS: Pattern[] = [
 	{
 		// Street type first, number last: Rua da República 45, Ulitsa Tverskaya, 15, Jalan Sudirman No.45
 		label: "ADDRESS",
-		re: /(?<![\p{L}\p{N}])(?:Via|Viale|Piazza|Corso|Rua|Avenida|Calle|Carrer|Rue|Chemin|Ulitsa|ulica|ul\.|Aleja|al\.|Plac|Jalan|Jl\.|Jr\.|Sharia)\s+(?:(?:\p{Lu}[\p{L}'.-]*|d[aeo]s?|del|della|di|la|le|du|van|von)\s+){0,4}\p{Lu}[\p{L}'.-]*,?\s+(?:No\.?\s*)?\d{1,5}[A-Za-z]?(?![\p{L}\p{N}])/gu,
+		re: new RegExp(
+			String.raw`(?<![\p{L}\p{N}])(?:Via|Viale|Piazza|Piazzale|Corso|Strada|Contrada|Vicolo|Vico|Borgo|Largo|Stretto|Canale|Rua|Avenida|Calle|Callejón|Paseo|Pasaje|Glorieta|Ronda|Cuesta|Alameda|Acceso|Cañada|Travesía|Carrer|Rue|Chemin|Ulitsa|ulica|ul\.|Aleja|al\.|Plac|Jalan|Jl\.|Jr\.|Sharia)\s+(?:(?:\p{Lu}[\p{L}'.-]*|d[aeo]s?|del|della|di|la|le|du|van|von)\s+){0,4}\p{Lu}[\p{L}'.-]*,?\s+(?:No\.?\s*)?\d{1,5}[A-Za-z]?(?![\p{L}\p{N}])(?:,?[ \t]+(?:${UNIT}|(?:Puerta|Piso|Piano|Interno|Scala)[ \t]+[A-Za-z0-9-]{1,6})(?![\p{L}\p{N}]))?`,
+			"gu",
+		),
 	},
 	{
 		// Name first, street type, then a number that ends the phrase, or a unit:
@@ -344,13 +360,14 @@ const PATTERNS: Pattern[] = [
 		label: "ADDRESS",
 		re: new RegExp(
 			String.raw`(?:\b(?:House|Plot|Villa|Building|Block)[ \t]+(?:No\.?[ \t]*)?\d{1,5}[A-Za-z]?|\bH\.[ \t]?No\.?[ \t]*\d{1,5}[A-Za-z]?,?)(?:,[ \t]*(?:(?:Road|Street|Lane|Block|Sector|Flat|Phase)[ \t]+[A-Za-z0-9-]+|${PLACE_WORDS}(?:[ \t]+\d{4,6}|[ \t]+\d{1,4}[A-Za-z]?)?)|(?<=\d)[ \t]+${PLACE_WORDS}){1,5}`,
-			"g",
+			"gu",
 		),
 	},
 	{
-		// One-word street names: Drottninggatan 16, Hauptstraße 5, 75 Yulgok-ro
+		// One-word street names, number after or before: Drottninggatan 16, 111 51 Stockholm;
+		// Linkestr. 92; Lilo-Schönland-Allee 72; 0 Joeydreef, 8142 BS, Winterswijk; 75 Yulgok-ro
 		label: "ADDRESS",
-		re: /\b\p{Lu}\p{Ll}+(?:gatan|vägen|gränd|gade|vej|veien|gata|straat|gracht|weg|laan|strasse|straße|gasse|platz|allee)\s+\d{1,5}[a-z]?\b|\b\d{1,5}\s+\p{Lu}\p{Ll}+-(?:ro|gil|daero)\b/gu,
+		re: ONE_WORD_STREET,
 	},
 	{
 		label: "DATE",

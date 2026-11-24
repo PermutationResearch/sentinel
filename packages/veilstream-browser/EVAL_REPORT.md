@@ -189,6 +189,34 @@ from 5 to 7, both new ones real street addresses ("127 West 46th Street", "3, Ru
 `ADDRESS` stays the weakest label: most remaining misses are names without a number,
 venue names, and formats such as "Calle 50, 120".
 
+### French and European formats (2026-11-24)
+
+French text was not measured before. The French ("France") test rows of Gretel's synthetic
+PII finance multilingual set (Apache-2.0; 257 documents, 497 covered values; build with
+`--language France`) gave, before and after French cue words, Québec and French address
+formats, UK postcodes and more European street formats:
+
+| Label | Values | Before | After |
+|---|---:|---:|---:|
+| `ACCOUNT_NUMBER` | 16 | 0.688 | 0.688 |
+| `ADDRESS` | 274 | 0.150 | 0.715 |
+| `CREDIT_CARD` | 4 | 1.000 | 1.000 |
+| `DATE` (date of birth) | 15 | 0.867 | 0.867 |
+| `EMAIL` | 83 | 0.940 | 0.940 |
+| `IP_ADDRESS` | 14 | 1.000 | 1.000 |
+| `PHONE` | 79 | 0.962 | 0.962 |
+| `SSN` | 12 | 0.667 | 0.667 |
+| All | 497 | 0.493 | 0.805 |
+
+The English set above moved from 0.967 to 0.968 (`ADDRESS` 0.786 to 0.798) with the same
+unsupported spans (273) and the same spans on Few-NERD, `docs/` and `src/`. New
+"unsupported" spans in the French rows are real values its labels leave out ("Numéro de
+compte : 123456789", "12 Rue de la République" in a CSV row). Remaining French-set address
+misses are mostly the generator's own habits (a house number before Spanish and Italian
+street names, "[ADRESSE]" placeholders) rather than real conventions. Bank transit numbers,
+"-pad" and a bare "-ring" stay out on purpose: "transit 50000 riders", "Launchpad 2" and
+"During 2020" would trip in English text.
+
 ## Browser Performance Evaluation
 
 Source: `data/veilstream/generated/browser-performance-report.json`

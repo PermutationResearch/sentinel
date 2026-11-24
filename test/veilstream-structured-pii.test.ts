@@ -140,6 +140,60 @@ test("structured-pii: street addresses in common formats", () => {
 	]);
 });
 
+test("structured-pii: whole addresses with postcode, town and country", () => {
+	assertFinds("410 Ross fall, HX1 4UJ, Sharonville", [
+		"ADDRESS:410 Ross fall, HX1 4UJ, Sharonville",
+	]);
+	assertFinds("Send it to 123 Main Street, New York, NY 10001, USA.", [
+		"ADDRESS:123 Main Street, New York, NY 10001, USA",
+	]);
+	assertFinds("Siège : 51 Rue du Four, 75006 Paris, France.", [
+		"ADDRESS:51 Rue du Four, 75006 Paris, France",
+	]);
+	assertFinds("34, Rue de la Paix\n75001 Paris", [
+		"ADDRESS:34, Rue de la Paix\n75001 Paris",
+	]);
+	assertFinds("34 Boulevard des Filles du Calvaire, 75011 Paris", [
+		"ADDRESS:34 Boulevard des Filles du Calvaire, 75011 Paris",
+	]);
+	assertFinds("Résidence : 6 chemin de Laine, Apt. 267", [
+		"ADDRESS:6 chemin de Laine, Apt. 267",
+	]);
+});
+
+test("structured-pii: European street formats", () => {
+	assertFinds(
+		"Drottninggatan 16, 111 51 Stockholm; 2 Fabriksgatan, Östersund",
+		[
+			"ADDRESS:Drottninggatan 16, 111 51 Stockholm",
+			"ADDRESS:2 Fabriksgatan, Östersund",
+		],
+	);
+	assertFinds("Nytorget 33 and Parkstigen 18", [
+		"ADDRESS:Nytorget 33",
+		"ADDRESS:Parkstigen 18",
+	]);
+	assertFinds("Linkestr. 92, Theodor-Heuss-Ring 1, Nurten-Jacob-Platz 1/4", [
+		"ADDRESS:Linkestr. 92",
+		"ADDRESS:Theodor-Heuss-Ring 1",
+		"ADDRESS:Nurten-Jacob-Platz 1/4",
+	]);
+	assertFinds("0 Joeydreef, 8142 BS, Winterswijk", [
+		"ADDRESS:0 Joeydreef, 8142 BS, Winterswijk",
+	]);
+	assertFinds(
+		"Strada Canevascini, 860 or Glorieta Teresa Aguilera 33 Apt. 77",
+		[
+			"ADDRESS:Strada Canevascini, 860",
+			"ADDRESS:Glorieta Teresa Aguilera 33 Apt. 77",
+		],
+	);
+	assertNoLabel(
+		"During 2020, Spring 2024 sales rose. Launchpad 2 and Keypad 5 shipped.",
+		"ADDRESS",
+	);
+});
+
 test("structured-pii: an address does not start on the previous line's phone number", () => {
 	assertFinds("1-627-663-4648\n5468 Denise Inlet Apt. 892", [
 		"PHONE:1-627-663-4648",
