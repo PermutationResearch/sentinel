@@ -76,13 +76,26 @@ if (process.env.DEV_MODE !== "true" && !configuredReceiptKey) {
 	);
 }
 const privateKeyPem =
-	configuredReceiptKey ??
+	configuredReceiptKey ||
 	devKeys.privateKey.export({ format: "pem", type: "pkcs8" }).toString();
-const publicKeyPem =
-	process.env.TRUST_RECEIPT_PUBLIC_KEY_PEM?.trim() ??
-	devKeys.publicKey.export({ format: "pem", type: "spki" }).toString();
 const privateKey = createPrivateKey(privateKeyPem);
-const publicKey = createPublicKey(publicKeyPem);
+// The published and verifying key always matches the signing key. A configured
+// public key is only a cross-check.
+const publicKey = createPublicKey(privateKey);
+const publicKeyPem = publicKey
+	.export({ format: "pem", type: "spki" })
+	.toString();
+const configuredPublicKeyPem = process.env.TRUST_RECEIPT_PUBLIC_KEY_PEM?.trim();
+if (
+	configuredPublicKeyPem &&
+	createPublicKey(configuredPublicKeyPem)
+		.export({ format: "pem", type: "spki" })
+		.toString() !== publicKeyPem
+) {
+	throw new Error(
+		"[trust-receipts] TRUST_RECEIPT_PUBLIC_KEY_PEM does not match TRUST_RECEIPT_PRIVATE_KEY_PEM",
+	);
+}
 
 let cache: SignedReceipt[] = [];
 let lastMtime = 0;
