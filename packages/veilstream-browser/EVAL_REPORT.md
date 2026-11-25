@@ -239,6 +239,12 @@ find the error types; set B was not looked at until the changes were made. Set B
 | + built-in place names (no terms) | 0.705 | 0.661 | 0.765 | 0.640 | 0.809 | 0.602 | 3.1% |
 | same, with known terms | 0.847 | 0.828 | 0.872 | 0.827 | 0.900 | 0.980 | 4.4% |
 
+Offset note (2026-11-25): the pattern lane reports JavaScript (UTF-16) string indices and the
+labels use code points, so in the 14 set B emails that contain an emoji a span after it was scored
+one character late. The rows above were scored before the scorer converted offsets; with the
+conversion they are up to 0.003 higher (for example 0.705 -> 0.708, and 0.847 with known terms).
+The public structured benchmarks have no such characters and are unaffected.
+
 "Extra redaction" is the share of letters and digits redacted outside any labelled value. Known
 terms came from the mail system's own records (contacts, sender names, building names), not from
 the test labels. A placeholder left by an earlier redaction inside a labelled value
