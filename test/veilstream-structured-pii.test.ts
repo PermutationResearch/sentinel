@@ -277,6 +277,35 @@ test("structured-pii: upper-case street types and non-breaking hyphens", () => {
 	]);
 });
 
+test("structured-pii: Québec streets written without their type", () => {
+	assertFinds("Livraison au 1234 Saint-Laurent Ouest Montréal, Québec", [
+		"ADDRESS:1234 Saint-Laurent Ouest Montréal, Québec",
+	]);
+	assertFinds("RE: 1234 Saint-Denis - fuite", ["ADDRESS:1234 Saint-Denis"]);
+	assertFinds("RE: 1234 Sherbrooke Est - infiltration", [
+		"ADDRESS:1234 Sherbrooke Est",
+	]);
+	assertFinds("1234 SHERBROOKE #302, MONTRÉAL, QC", [
+		"ADDRESS:1234 SHERBROOKE #302, MONTRÉAL, QC",
+	]);
+	assertFinds("Unité : 4500 Gatineau apt 5", ["ADDRESS:4500 Gatineau apt 5"]);
+	assertFinds("1234, 5e Avenue, Laval", ["ADDRESS:1234, 5e Avenue, Laval"]);
+	assertFinds("Rendez-vous au 4500 Gatineau demain", ["ADDRESS:4500 Gatineau"]);
+	assertFinds("1234 Rue Foo - Apt 5", ["ADDRESS:1234 Rue Foo - Apt 5"]);
+	for (const text of [
+		"au 15 Mars 2024",
+		"au 15 Mars prochain",
+		"Le budget 2024 Est approuvé",
+		"In 2020, Wall Street rallied.",
+	]) {
+		assertNoLabel(text, "ADDRESS");
+	}
+	// A unit word is whole: "approuvé", "appartements" and "Aptitude" are not units.
+	assertFinds("1234 rue Foo, approuvé hier", ["ADDRESS:1234 rue Foo"]);
+	assertFinds("1234 rue Foo, appartements à louer", ["ADDRESS:1234 rue Foo"]);
+	assertFinds("12 Main Street Aptitude test", ["ADDRESS:12 Main Street"]);
+});
+
 test("structured-pii: organisations marked by a syndicate cue or a legal suffix", () => {
 	assertFinds("RE: SDC Le Boisé - facture", ["ORG:SDC Le Boisé"]);
 	assertFinds("Syndicat de la copropriété Les Jardins du Parc", [

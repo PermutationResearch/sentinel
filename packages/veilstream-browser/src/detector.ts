@@ -217,7 +217,7 @@ const STREET_SUFFIX = [
 const SUFFIX = String.raw`(?:(?:Road|Rd|Route|Highway|Hwy)\.?[ \t]+\d{1,4}\b|(?:${STREET_SUFFIX.join("|")})\b\.?|(?:${STREET_SUFFIX.map(lowerFirst).join("|")})\b(?=\s*(?:,|\n|$)))`;
 const STREET_NAME_WORD = String.raw`(?:[A-Z][A-Za-z0-9'.-]+|[A-Z]{1,3}|\d{1,4}(?:st|nd|rd|th)?)`;
 const DIRECTION = String.raw`(?:[ \t]+(?:N|S|E|W|NE|NW|SE|SW|North|South|East|West)\b)?`;
-const UNIT = String.raw`(?:(?:Apt\.?|Apartment|Suite|Ste\.?|Unit|Flat|Studio|Level|Floor|Fl\.?|Room|Rm\.?|Building|Bldg\.?)\s*#?|#\s*)[A-Za-z0-9-]{1,8}`;
+const UNIT = String.raw`(?:(?:Apt|Apartment|Suite|Ste|Unit|Flat|Studio|Level|Floor|Fl|Room|Rm|Building|Bldg)(?:\.|(?![\p{L}]))\s*#?|#\s*)[A-Za-z0-9-]{1,8}(?![\p{L}\p{N}])`;
 // A dot only inside an abbreviation followed by more of the name ("St. Bethanymouth"), so a
 // sentence's full stop stays out of the span.
 // A whole word only: "HX1 4UJ" is a postcode, not the town "HX", and "Montréal" is not "Montr".
@@ -260,7 +260,8 @@ const SYNDICATE_ORG = new RegExp(
 // The name after a greeting, up to a comma, "!" or the line end: "Bonjour Marie,", "Hi John
 // Smith!", "Bonjour M. Tremblay,". Roles and groups ("Dear Valued Customer", "Hello Team",
 // "Bonjour Madame") are not names.
-const GREETING = "(?:[Bb]onjour|[Bb]onsoir|[Ss]alut|[Aa]ll[oô]|[Hh]i|[Hh]ello|[Hh]ey|[Dd]ear|[Cc]h[èe]re?s?|[Mm]erci|[Tt]hanks|[Tt]hank you|[Gg]ood morning|[Bb]on matin)";
+const GREETING =
+	"(?:[Bb]onjour|[Bb]onsoir|[Ss]alut|[Aa]ll[oô]|[Hh]i|[Hh]ello|[Hh]ey|[Dd]ear|[Cc]h[èe]re?s?|[Mm]erci|[Tt]hanks|[Tt]hank you|[Gg]ood morning|[Bb]on matin)";
 const NOT_A_GREETED_NAME = new Set(
 	"madame monsieur mesdames messieurs mme team équipe equipe all everyone tous toutes sir madam there again beaucoup encore client clients cliente customer customers valued policyholder policyholders support owner owners vehicle property beneficiary beneficiaries employee employees voter voters insurance provider stakeholder stakeholders account holder holders user users bank tenant tenants investor investors cardholder claimant claims department commission election specialist funder funders member members resident residents colleague colleagues partner partners friend friends manager applicant candidate patient parent parents student students board committee staff personnel admin administrator subscriber subscribers reader readers guest guests service services locataire locataires copropriétaire copropriétaires propriétaire propriétaires résident résidents membre membres collègue collègues partenaire partenaires administrateur administrateurs conseil comité gestionnaire".split(
 		" ",
@@ -277,12 +278,30 @@ const FR_STREET_TYPE = String.raw`(?:[Rr]ue|[Bb]oul(?:evard)?\.?|[Aa]v(?:enue)?\
 // A name word may end in an abbreviation's dot ("Ste. Rose") but not in a sentence's full stop.
 const FR_NAME_WORD = String.raw`\p{Lu}[\p{L}\p{N}'’\u2010\u2011-]*(?:\.(?=[ \t]+\p{Lu}))?`;
 const FR_PLACE_WORD = String.raw`\p{Lu}[\p{L}'’-]*(?![\p{L}\p{N}'’-])`;
-const FR_UNIT = String.raw`(?:[Aa]pp(?:artement)?\.?|[Aa]pt\.?|[Bb]ureau|[Ll]ocal|[Ss]uite|[Uu]nit[ée]|[Ll]ogement)[ \t]*#?[ \t]*[A-Za-z0-9-]{1,6}`;
-const CA_PROVINCE = String.raw`(?:\((?:Québec|Qc|QC|Ontario|Ont\.)\)|(?:QC|Qc|ON|NB|NS|PE|NL|MB|SK|AB|BC)(?![\p{L}\p{N}]))`;
+// A unit word is whole ("app. 5", "bureau 200"), never the start of a longer word ("approuvé").
+const FR_UNIT = String.raw`(?:[Aa]pp(?:artement)?|[Aa]pt|[Bb]ureau|[Ll]ocal|[Ss]uite|[Uu]nit[ée]|[Ll]ogement)(?:\.|(?![\p{L}]))[ \t]*#?[ \t]*[A-Za-z0-9-]{1,6}(?![\p{L}\p{N}])`;
+const CA_PROVINCE = String.raw`(?:\((?:Québec|Qc|QC|Ontario|Ont\.)\)|(?:QC|Qc|ON|NB|NS|PE|NL|MB|SK|AB|BC|Québec|Quebec|Ontario)(?![\p{L}\p{N}]))`;
 // Canadian postal codes use neither D, F, I, O, Q nor U, and no W or Z in first position.
 const CA_POSTCODE = String.raw`[ABCEGHJ-NPRSTVXY]\d[ABCEGHJ-NPRSTV-Z][ -]?\d[ABCEGHJ-NPRSTV-Z]\d`;
+const FR_TOWN = String.raw`${FR_PLACE_WORD}(?:[ \t]+${FR_PLACE_WORD}){0,3}`;
+// What may follow a street: a unit (also after a dash), a French postcode and town, a town (with
+// a comma, or without one when a province follows), a province, a Canadian postcode, a country.
+const FR_ADDRESS_TAIL = String.raw`(?:,?[ \t]*(?:[-–][ \t]*)?${FR_UNIT})?(?:,?\s*\d{5},?[ \t]+${FR_PLACE_WORD}(?:[ \t-]+${FR_PLACE_WORD}){0,3}(?:[ \t]+CEDEX(?:[ \t]+\d{1,2})?)?)?(?:,[ \t]*${FR_TOWN}|[ \t]+${FR_TOWN}(?=[ \t]*,?[ \t]*${CA_PROVINCE}))?(?:[ \t]*,?[ \t]*${CA_PROVINCE})?(?:[ \t]*,?[ \t]*${CA_POSTCODE}(?![\p{L}\p{N}]))?(?:,[ \t]*${COUNTRY})?`;
+const FR_HOUSE_NUMBER = String.raw`(?<![\p{L}\p{N}.,\u2010\u2011-])(?:\d{1,5}[\u2010\u2011-])?\d{1,6}`;
 const FR_ADDRESS = new RegExp(
-	String.raw`(?<![\p{L}\p{N}.,\u2010\u2011-])(?:\d{1,5}[\u2010\u2011-])?\d{1,6}[A-Za-z]?,?[ \t]+${FR_STREET_TYPE}[ \t]+(?:(?:de|du|des|la|le)[ \t]+|[dl]['’]){0,2}${FR_NAME_WORD}(?:[ \t]+(?:(?:de|du|des|la|le|et|sur|aux?)[ \t]+|[dl]['’])?${FR_NAME_WORD}){0,4}(?:,?[ \t]*${FR_UNIT})?(?:,?\s*\d{5},?[ \t]+${FR_PLACE_WORD}(?:[ \t-]+${FR_PLACE_WORD}){0,3}(?:[ \t]+CEDEX(?:[ \t]+\d{1,2})?)?)?(?:,[ \t]*${FR_PLACE_WORD}(?:[ \t]+${FR_PLACE_WORD}){0,3})?(?:[ \t]*,?[ \t]*${CA_PROVINCE})?(?:[ \t]*,?[ \t]*${CA_POSTCODE}(?![\p{L}\p{N}]))?(?:,[ \t]*${COUNTRY})?`,
+	String.raw`${FR_HOUSE_NUMBER}[A-Za-z]?,?[ \t]+${FR_STREET_TYPE}[ \t]+(?:(?:de|du|des|la|le)[ \t]+|[dl]['’]){0,2}${FR_NAME_WORD}(?:[ \t]+(?:(?:de|du|des|la|le|et|sur|aux?)[ \t]+|[dl]['’])?${FR_NAME_WORD}){0,4}${FR_ADDRESS_TAIL}`,
+	"gu",
+);
+// Québec streets written without their type ("1234 Sherbrooke"), taken only with a sign that they
+// are streets: a Saint-name ("1234 Saint-Laurent"), a direction ("1234 Sherbrooke Est"), a unit
+// ("1234 Sherbrooke #302", "… apt 5"), a French ordinal ("1234, 5e Avenue"), or "au", "du" or
+// "Adresse :" before the number ("au 4500 Gatineau"; not "au 15 Mars").
+const QC_NAME = String.raw`\p{Lu}[\p{L}'’\u2010\u2011-]*`;
+const QC_DIRECTION = String.raw`(?:Est|Ouest|Nord|Sud|EST|OUEST|NORD|SUD)(?![\p{L}\p{N}])`;
+const QC_UNIT = String.raw`(?:#[ \t]*|(?:[Aa]pt|APT|[Aa]pp|APP|[Uu]nit|UNIT|[Ss]uite|SUITE|[Bb]ureau|[Ll]ocal)(?:\.|(?![\p{L}]))[ \t]*#?[ \t]*)[A-Za-z0-9-]{1,6}(?![\p{L}\p{N}])`;
+const MONTH_NAME = String.raw`(?:Janvier|F[ée]vrier|Mars|Avril|Mai|Juin|Juillet|Ao[ûu]t|Septembre|Octobre|Novembre|D[ée]cembre|January|February|March|April|May|June|July|August|September|October|November|December)(?![\p{L}])`;
+const QC_STREET_WITHOUT_TYPE = new RegExp(
+	String.raw`${FR_HOUSE_NUMBER}[ \t]+(?:(?:Saint|Sainte|St|Ste|SAINT|SAINTE|ST|STE)[\u2010\u2011-]${QC_NAME}(?:[ \t]+${QC_DIRECTION})?${FR_ADDRESS_TAIL}|${QC_NAME}(?:[ \t]+${QC_NAME})?[ \t]+${QC_DIRECTION}${FR_ADDRESS_TAIL}|${QC_NAME}(?:[ \t]+${QC_NAME}){0,2},?[ \t]*${QC_UNIT}${FR_ADDRESS_TAIL})|${FR_HOUSE_NUMBER},?[ \t]+\d{1,3}(?:e|er|re|ème|eme)[ \t]+(?:[Aa]venue|AVENUE|[Aa]ve\.?|[Rr]ue|RUE|[Rr]ang|RANG)(?![\p{L}])${FR_ADDRESS_TAIL}|(?<=(?:(?<![\p{L}])(?:[Aa]u|[Dd]u)|[Aa]dresse[ \t]*:)[ \t]+)\d{1,6}[ \t]+(?!${MONTH_NAME})${QC_NAME}(?:[ \t]+${QC_NAME}){0,2}${FR_ADDRESS_TAIL}`,
 	"gu",
 );
 
@@ -351,6 +370,10 @@ const PATTERNS: Pattern[] = [
 		// Saint-Denis, then an optional unit, town, province and postal code.
 		label: "ADDRESS",
 		re: FR_ADDRESS,
+	},
+	{
+		label: "ADDRESS",
+		re: QC_STREET_WITHOUT_TYPE,
 	},
 	{
 		// A Canadian postal code on its own: H3B 1A7
