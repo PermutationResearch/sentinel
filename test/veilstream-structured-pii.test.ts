@@ -251,6 +251,35 @@ test("structured-pii: French cue words and Québec formats", () => {
 	assertFinds("Né le 15 janvier 1984 à Laval", ["DATE:15 janvier 1984"]);
 });
 
+test("structured-pii: organisations marked by a syndicate cue or a legal suffix", () => {
+	assertFinds("RE: SDC Le Boisé - facture", ["ORG:SDC Le Boisé"]);
+	assertFinds("Syndicat de la copropriété Les Jardins du Parc", [
+		"ORG:Syndicat de la copropriété Les Jardins du Parc",
+	]);
+	assertFinds("SYNDICAT DES COPROPRIÉTAIRES ABC", [
+		"ORG:SYNDICAT DES COPROPRIÉTAIRES ABC",
+	]);
+	assertFinds("Bonjour Gestion Tremblay inc., merci.", [
+		"ORG:Gestion Tremblay inc.",
+	]);
+	assertFinds("Signé : Construction Lavoie immobilier inc.", [
+		"ORG:Construction Lavoie immobilier inc.",
+	]);
+	assertFinds("9123-4567 Québec inc. et Fasken S.E.N.C.R.L.", [
+		"ORG:9123-4567 Québec inc.",
+		"ORG:Fasken S.E.N.C.R.L.",
+	]);
+	assertFinds("Acme Corp. and Globex Ltd. and Initech LLC", [
+		"ORG:Acme Corp.",
+		"ORG:Globex Ltd.",
+		"ORG:Initech LLC",
+	]);
+	assertNoLabel(
+		"This is Incorporated into the plan. Quarterly Income rose. The syndicate met. Merci, Jean",
+		"ORG",
+	);
+});
+
 test("structured-pii: French amounts, article numbers and meeting notes are not identifiers", () => {
 	for (const text of [
 		"Le compte de taxes de 2024 est de 3 456,78 $.",

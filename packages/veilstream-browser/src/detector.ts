@@ -240,6 +240,23 @@ const ONE_WORD_STREET = new RegExp(
 	String.raw`(?<![\p{L}\p{N}])(?:${ONE_WORD_STREET_NAME}[ \t]+${HOUSE_NUMBER}|${HOUSE_NUMBER}[ \t]+${ONE_WORD_STREET_NAME})(?![\p{L}\p{N}])(?:,?[ \t]*${UNIT})?(?:,[ \t]*(?:${POSTCODE}|\d{3} \d{2}|\d{4,5})(?![\p{L}\p{N}])(?:[ \t]+${PLACE_WORDS})?)?(?:,[ \t]*${PLACE_WORDS}(?![ \t]*\d))?|\b\d{1,5}\s+\p{Lu}\p{Ll}+-(?:ro|gil|daero)\b`,
 	"gu",
 );
+// Organisations with an unmistakable marker: a condo-syndicate cue before the name ("SDC Le
+// Boisé", "Syndicat de la copropriété Les Jardins") or a legal suffix after it ("Gestion Tremblay
+// inc.", "9123-4567 Québec inc."). A greeting or mail header word does not start the name.
+const ORG_NAME_WORD = String.raw`(?:\p{Lu}[\p{L}\p{N}'’&.-]*|\d{1,6}(?:-\d{1,6})?)`;
+const ORG_DESCRIPTOR =
+	"(?:immobili[eè]re?|gestion|construction|services?|management|conseils?|entreprises?|solutions|technologies|transport|distribution|holding|investissements?|de|du|des|la|le|les|et|&|-)";
+const LEGAL_SUFFIX = String.raw`(?:(?:[Ii]nc|INC|[Ll]t[ée]e|LT[ÉE]E|[Ll]td|LTD|[Cc]orp|CORP)\.?|Incorporated|Corporation|LLC|L\.L\.C\.|[Ll]imit[ée]e|LIMIT[ÉE]E|Limited|S\.[ \t]?E\.[ \t]?N\.[ \t]?C\.(?:[ \t]?R\.[ \t]?L\.)?|SENC(?:RL)?|s\.e\.n\.c\.(?:r\.l\.)?)`;
+const NOT_A_NAME_START = String.raw`(?!(?:Bonjour|Bonsoir|Hello|Hi|Dear|Ch[èe]re?s?|Merci|Thanks|Thank|RE|Re|TR|Tr|Fwd|FW|Fw|De|From|To|Cc|Objet|Subject|Attention|Attn)(?![\p{L}\p{N}]))`;
+const SUFFIXED_ORG = new RegExp(
+	String.raw`(?<![\p{L}\p{N}])${NOT_A_NAME_START}${ORG_NAME_WORD}(?:[ \t]+(?:${ORG_NAME_WORD}|${ORG_DESCRIPTOR})){0,5}[ \t]*,?[ \t]+${LEGAL_SUFFIX}(?![\p{L}\p{N}])`,
+	"gu",
+);
+const SYNDICATE_CUE = String.raw`(?:SDC|Sdc|S\.D\.C\.|[Ss]yndicat(?:[ \t]+(?:de[ \t]+la[ \t]+copropri[ée]t[ée]|des[ \t]+copropri[ée]taires))?|SYNDICAT(?:[ \t]+(?:DE[ \t]+LA[ \t]+COPROPRI[EÉ]T[EÉ]|DES[ \t]+COPROPRI[EÉ]TAIRES))?)`;
+const SYNDICATE_ORG = new RegExp(
+	String.raw`(?<![\p{L}\p{N}])${SYNDICATE_CUE}[ \t]+(?:(?:du|de|des|la|le|les|DU|DE|DES|LA|LE|LES)[ \t]+|[LlDd]['’])?${ORG_NAME_WORD}(?:[ \t]+(?:${ORG_NAME_WORD}|de|du|des|la|le|les|et|sur)){0,3}`,
+	"gu",
+);
 const PHONE_EXTENSION = String.raw`(?:\s*(?:x|ext\.?|[Pp]oste)\s*\d{1,6})?`;
 // French and Québec formats: 51 Rue du Four, 75006 Paris; 4500, boul. Henri-Bourassa Est, app. 302,
 // Montréal (Québec) H2B 1T4
@@ -381,6 +398,14 @@ const PATTERNS: Pattern[] = [
 		label: "IP_ADDRESS",
 		re: /(?<![\p{L}\p{N}:.])(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?![\p{L}\p{N}:])/gu,
 		valid: isIpv6,
+	},
+	{
+		label: "ORG",
+		re: SYNDICATE_ORG,
+	},
+	{
+		label: "ORG",
+		re: SUFFIXED_ORG,
 	},
 	{
 		label: "PERSON",
