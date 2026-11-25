@@ -291,8 +291,12 @@ With 0.6.0-rc.1 (`outsideLogitBias` 1, through the browser loader) the pattern l
 | Set B, place names, with known terms | 0.875 | 0.862 | 0.893 | 0.866 | 0.937 | 0.990 | 4.7% |
 | Set B, + organisation rules, with known terms | 0.891 | 0.888 | 0.895 | 0.899 | 0.937 | 0.990 | 4.7% |
 | Set A, + trade words and person rules | 0.860 | 0.859 | 0.861 | 0.866 | 0.895 | 0.831 | 3.3% |
-| **Set B, + trade words and person rules** | **0.831** | **0.832** | **0.830** | **0.850** | **0.894** | **0.663** | **3.5%** |
-| **Set B, + trade words and person rules, with known terms** | **0.892** | **0.892** | **0.893** | **0.903** | **0.937** | **0.990** | **4.7%** |
+| Set B, + trade words and person rules | 0.831 | 0.832 | 0.830 | 0.850 | 0.894 | 0.663 | 3.5% |
+| Set B, + trade words and person rules, with known terms | 0.892 | 0.892 | 0.893 | 0.903 | 0.937 | 0.990 | 4.7% |
+| Set A, + masked and client account numbers | 0.864 | 0.867 | 0.861 | 0.866 | 0.895 | 0.831 | 3.3% |
+| **Set B, + masked and client account numbers** | **0.834** | **0.837** | **0.830** | **0.850** | **0.894** | **0.663** | **3.5%** |
+| **same, with known terms** | **0.895** | **0.897** | **0.893** | **0.903** | **0.937** | **0.990** | **4.7%** |
+| same, no terms, `outsideLogitBias` 2 | 0.855 | 0.856 | 0.854 | 0.876 | 0.920 | 0.663 | 4.4% |
 
 GLiNER-PII (DeBERTa base, server-size) hides 0.866 of set B at cutoff 0.3 with 4.2% extra
 redaction. Simulated rules left out: any CamelCase word ("ToitPro"; +0.006 hidden for
@@ -325,6 +329,16 @@ is unchanged; unsupported spans rose from 312 to 324 (English) and 304 to 319 (F
 all real names those sets do not label ("Dr. Smith", "Mr. Kim", the name under "Sincerely,");
 on Few-NERD negative sentences PERSON spans rose from 80 to 107 (initials of real people,
 "R. Becher"), in `docs/` from 3 to 6 and in `src/` not at all.
+
+Account numbers: the visible end of a masked number ("******829", "XXXX-1234") and a client or
+customer number after its cue ("Numéro de client : 11XXXX878", "Customer number: 4471029"; the
+labelling rules count client numbers as account numbers). Account values fully inside a pattern
+span rose from 4 to 10 of 11 on set A and from 4 to 8 of 16 on set B. On the public benchmark the
+new spans are customer IDs ("Customer ID CUS092347") and a masked card ending; strict recall is
+unchanged.
+
+At `outsideLogitBias` 2 (a manifest setting, no new model), VeilStream with this pattern lane
+hides 0.855 of set B at 4.4% extra redaction, against GLiNER-PII's 0.866 at 4.2%.
 
 ## Browser Performance Evaluation
 

@@ -424,6 +424,11 @@ const PATTERNS: Pattern[] = [
 		re: /\bACCT-\d{6,18}\b/g,
 	},
 	{
+		// A masked number's visible end: "carte ******829", "compte XXXX-1234".
+		label: "ACCOUNT_NUMBER",
+		re: /(?<![\p{L}\p{N}*•])(?:[*•]{3,}|[Xx]{4,})[ -]?\d{3,4}(?![\p{L}\p{N}])/gu,
+	},
+	{
 		label: "ADDRESS",
 		re: STREET_ADDRESS,
 	},
@@ -569,7 +574,7 @@ const KEYED_FIELDS: KeyedField[] = [
 	{
 		// Not bare "account": "account balance is 1234.56" is no identifier.
 		label: "ACCOUNT_NUMBER",
-		cue: /\b(?:account|acct)\s*(?:number|num|no\.?|#|id)(?![a-z])|\b(?:num[ée]ro|no|n°)\s+de\s+compte(?!\p{L})/giu,
+		cue: /\b(?:account|acct|client|customer)\s*(?:number|num|no\.?|#|id)(?![a-z])|\b(?:num[ée]ro|no|n°)\s+de\s+(?:compte|client)(?!\p{L})/giu,
 		minDigits: 5,
 		maxDigits: 34,
 		clause: true,

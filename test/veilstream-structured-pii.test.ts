@@ -511,6 +511,22 @@ test("structured-pii: names after a title, a mention, an initial or a sign-off",
 	}
 });
 
+test("structured-pii: masked account numbers and client numbers", () => {
+	assertFinds("Votre paiement par la carte ******829 est confirmé.", [
+		"ACCOUNT_NUMBER:******829",
+	]);
+	assertFinds("Compte XXXX-1234 débité.", ["ACCOUNT_NUMBER:XXXX-1234"]);
+	assertFinds("Numéro de client : 11XXXX878", ["ACCOUNT_NUMBER:11XXXX878"]);
+	assertFinds("Customer number: 4471029", ["ACCOUNT_NUMBER:4471029"]);
+	for (const text of [
+		"Mot de passe : ********",
+		"Cliente depuis 2019.",
+		"xxxx 12",
+	]) {
+		assertNoLabel(text, "ACCOUNT_NUMBER");
+	}
+});
+
 test("structured-pii: many capitalised words stay fast", () => {
 	const started = performance.now();
 	detector.detect("Montréal Saint Jean Rue Avenue ".repeat(20_000));
