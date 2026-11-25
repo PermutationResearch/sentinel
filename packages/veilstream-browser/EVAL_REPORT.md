@@ -217,6 +217,27 @@ street names, "[ADRESSE]" placeholders) rather than real conventions. Bank trans
 "-pad" and a bare "-ring" stay out on purpose: "transit 50000 riders", "Launchpad 2" and
 "During 2020" would trip in English text.
 
+### Real business email (private set, 2026-11-24)
+
+Two private sets of 500 real business emails each (half French, half English; subject plus the
+first ~230 characters of the body; 1,341 and 1,272 hand-labelled values) were scored for what
+leaks: a value counts as hidden only when every letter and digit of it is inside a redaction
+span. The sets stay on the owner's disk and are never committed or trained on. Set A was used to
+find the error types; set B was not looked at until the changes were made. Set B, with
+0.4.0-rc.1 and the pattern lane combined exactly as `AdvancedLocalPiiDetector` ships them:
+
+| | Hidden | French | English | Organisations | People | Places | Extra redaction |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Before | 0.498 | 0.380 | 0.656 | 0.299 | 0.743 | 0.367 | 2.8% |
+| + syndicate and legal-suffix rules | 0.657 | 0.585 | 0.754 | 0.640 | 0.743 | 0.367 | 3.0% |
+| + known terms, full names only | 0.748 | 0.696 | 0.819 | 0.743 | 0.794 | 0.745 | 3.2% |
+| + known terms with single-word names | 0.810 | 0.772 | 0.861 | 0.827 | 0.869 | 0.755 | 4.4% |
+
+"Extra redaction" is the share of letters and digits redacted outside any labelled value. Known
+terms came from the mail system's own records (contacts, sender names, building names), not from
+the test labels. The 8-layer 0.5.0-rc.1 scores within 0.01 of 0.4.0-rc.1 on these sets. Still weak:
+street addresses (0.44 hidden on set B) and account numbers (0.25 of 16).
+
 ## Browser Performance Evaluation
 
 Source: `data/veilstream/generated/browser-performance-report.json`
