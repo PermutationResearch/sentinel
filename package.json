@@ -57,6 +57,7 @@
 		"probe": "tsx tools/sentinel-probe.ts",
 		"report:ai-endpoint": "tsx scripts/generate-ai-endpoint-report.ts",
 		"probe:dry": "tsx tools/sentinel-probe.ts --dry-run",
+		"harness-audit": "tsx scripts/harness-audit.ts",
 		"veilstream:corpus:generate": "python3 scripts/veilstream/generate_synthetic_privacy_corpus.py",
 		"veilstream:corpus:clean-sources": "python3 scripts/veilstream/build_clean_sources_corpus.py",
 		"veilstream:corpus:clean-sources:test": "python3 -m unittest discover -s test -p veilstream_clean_sources_test.py",
