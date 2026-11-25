@@ -19,6 +19,7 @@ export async function createDetector(manifest) {
 		lowercase: manifest.tokenizer?.lowercase !== false,
 		labels,
 		thresholds: normalizeThresholds(manifest.thresholds || {}),
+		outsideLogitBias: manifest.outsideLogitBias ?? 0,
 	};
 
 	async function run(encoded) {
@@ -267,7 +268,15 @@ export async function detectInWindows(text, vocab, run, options) {
 	const logits = mergeWindowLogits(windows, starts, width, pieces.length);
 	const offsets = [[0, 0], ...pieces.map((piece) => [piece.start, piece.end]), [0, 0]];
 	const wordIds = [null, ...pieces.map((piece) => piece.wordId), null];
-	return decodeSpans(text, logits, offsets, options.labels, options.thresholds, wordIds);
+	return decodeSpans(
+		text,
+		logits,
+		offsets,
+		options.labels,
+		options.thresholds,
+		wordIds,
+		options.outsideLogitBias,
+	);
 }
 
 export function windowStarts(count, width, overlap) {
@@ -322,10 +331,16 @@ function tensor(ort, values, dims) {
 // Decodes whole words when wordIds are given: a word takes its first word piece's
 // label and confidence and spans all its pieces, as word_level_predictions() does in
 // scripts/veilstream/eval_ner_model.py. Without wordIds every token is its own unit.
-export function decodeSpans(text, logits, offsets, labels, thresholds, wordIds) {
+// outsideLogitBias lowers the "O" logit before the label is chosen (and in the confidence),
+// so a word the model is unsure about is redacted: more recall for more redaction.
+export function decodeSpans(text, logits, offsets, labels, thresholds, wordIds, outsideLogitBias = 0) {
 	const dims = logits.dims;
 	const sequenceLength = dims[1];
 	const labelCount = dims[2];
+	const bias = [];
+	for (let labelIndex = 0; labelIndex < labelCount; labelIndex++) {
+		bias.push((labels[labelIndex] || "O") === "O" ? outsideLogitBias : 0);
+	}
 	const units = [];
 	for (let tokenIndex = 0; tokenIndex < sequenceLength; tokenIndex++) {
 		const [start, end] = offsets[tokenIndex] || [0, 0];
@@ -339,14 +354,14 @@ export function decodeSpans(text, logits, offsets, labels, thresholds, wordIds) 
 		let best = 0;
 		let bestScore = Number.NEGATIVE_INFINITY;
 		for (let labelIndex = 0; labelIndex < labelCount; labelIndex++) {
-			const score = logits.data[tokenIndex * labelCount + labelIndex];
+			const score = logits.data[tokenIndex * labelCount + labelIndex] - bias[labelIndex];
 			if (score > bestScore) {
 				best = labelIndex;
 				bestScore = score;
 			}
 		}
 		const label = labels[best] || "O";
-		const confidence = softmaxConfidence(logits.data, tokenIndex, labelCount, best);
+		const confidence = softmaxConfidence(logits.data, tokenIndex, labelCount, best, bias);
 		units.push({ start, end, label, confidence, wordId });
 	}
 
@@ -396,17 +411,17 @@ function trimSpan(text, span) {
 	return end > start ? { ...span, start, end } : null;
 }
 
-function softmaxConfidence(data, tokenIndex, labelCount, bestIndex) {
+function softmaxConfidence(data, tokenIndex, labelCount, bestIndex, bias) {
 	let max = Number.NEGATIVE_INFINITY;
 	const offset = tokenIndex * labelCount;
 	for (let labelIndex = 0; labelIndex < labelCount; labelIndex++) {
-		max = Math.max(max, data[offset + labelIndex]);
+		max = Math.max(max, data[offset + labelIndex] - bias[labelIndex]);
 	}
 	let denominator = 0;
 	for (let labelIndex = 0; labelIndex < labelCount; labelIndex++) {
-		denominator += Math.exp(data[offset + labelIndex] - max);
+		denominator += Math.exp(data[offset + labelIndex] - bias[labelIndex] - max);
 	}
-	return Math.exp(data[offset + bestIndex] - max) / denominator;
+	return Math.exp(data[offset + bestIndex] - bias[bestIndex] - max) / denominator;
 }
 
 function finalizeSpan(span) {

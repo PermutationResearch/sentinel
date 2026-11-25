@@ -275,6 +275,27 @@ test("veilstream-browser: rejects over-budget WASM/NLP model manifests", () => {
 	);
 });
 
+test("veilstream-browser: outsideLogitBias must be between 0 and 10", () => {
+	const manifest = (outsideLogitBias: unknown) => ({
+		format: "sentinel.veilstream.wasm-nlp.v1",
+		name: "bias",
+		version: "0.1.0",
+		sizeBytes: 1024,
+		labels: ["PERSON"],
+		language: "en",
+		runtime: { adapterUrl: "/adapter.js", modelUrl: "/model.onnx" },
+		outsideLogitBias,
+	});
+	for (const bad of [-0.5, 11, Number.NaN, "1"]) {
+		assert.throws(
+			() => validateWasmNlpManifest(manifest(bad) as never),
+			/outsideLogitBias/,
+			`expected ${String(bad)} to be rejected`,
+		);
+	}
+	assert.doesNotThrow(() => validateWasmNlpManifest(manifest(1.5) as never));
+});
+
 test("veilstream-browser: protected fetch sanitizes JSON before send", async () => {
 	const veil = await createVeilStreamBrowser({ worker: false, mode: "redact" });
 	let capturedBody = "";

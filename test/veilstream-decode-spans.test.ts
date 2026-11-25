@@ -119,3 +119,38 @@ test("spans stop before a possessive and at letters or digits", () => {
 		["Lumina Credit", "Acme", "Jones"],
 	);
 });
+
+// One row per piece, from explicit probabilities over LABELS.
+function probabilities(rows: number[][]) {
+	return {
+		dims: [1, rows.length, LABELS.length],
+		data: rows.flatMap((row) => row.map(Math.log)),
+	};
+}
+
+// "hard" (both pieces) leans O 0.50 over B-ORG 0.44; every other piece is clearly O.
+const unsure = probabilities([
+	[0.94, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01],
+	[0.5, 0.01, 0.01, 0.01, 0.01, 0.44, 0.02],
+	[0.5, 0.01, 0.01, 0.01, 0.01, 0.44, 0.02],
+	[0.94, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01],
+	[0.94, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01],
+	[0.94, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01],
+	[0.94, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01],
+]);
+
+test("outsideLogitBias turns a word the model narrowly calls O into an entity", () => {
+	assert.deepEqual(decodeSpans(text, unsure, offsets, LABELS, {}, wordIds), []);
+	const spans = decodeSpans(text, unsure, offsets, LABELS, {}, wordIds, 1);
+	assert.deepEqual(
+		spans.map((s) => [text.slice(s.start, s.end), s.label]),
+		[["Hardee", "ORG"]],
+	);
+});
+
+test("with outsideLogitBias, a span's confidence is the biased probability", () => {
+	// B-ORG is 0.44 unbiased; after lowering O by 1 it is 0.44 / (0.5/e + 0.44 + 0.06) ~ 0.65.
+	const spans = decodeSpans(text, unsure, offsets, LABELS, { ORG: 0.6 }, wordIds, 1);
+	assert.equal(spans.length, 1, "the biased confidence clears a 0.6 cutoff");
+	assert.ok(spans[0].confidence !== undefined && spans[0].confidence > 0.6);
+});
