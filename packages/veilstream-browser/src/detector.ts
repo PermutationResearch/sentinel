@@ -1,5 +1,6 @@
-import type { BrowserPiiSpan, LocalPiiDetector } from "./types.js";
+import { organisationNameSpans } from "./organisation-names.js";
 import { placeNameSpans } from "./place-names.js";
+import type { BrowserPiiSpan, LocalPiiDetector } from "./types.js";
 
 interface Pattern {
 	label: string;
@@ -258,6 +259,22 @@ const SYNDICATE_ORG = new RegExp(
 	String.raw`(?<![\p{L}\p{N}])${SYNDICATE_CUE}[ \t]+(?:(?:du|de|des|la|le|les|DU|DE|DES|LA|LE|LES)[ \t]+|[LlDd]['’])?${ORG_NAME_WORD}(?:[ \t]+(?:${ORG_NAME_WORD}|de|du|des|la|le|les|et|sur)){0,3}`,
 	"gu",
 );
+// A name after words that introduce an organisation: "de la part de Toitures Boréal", "paiement à
+// Climatisation Nordique", "Relevé de compte de Lavage Haute-Ville", "on behalf of Granite Ridge
+// Builders". The name runs over capitalised words only: "paiement pour Entretien ménager" stops
+// after "Entretien".
+const CUED_NAME_WORD = String.raw`\p{Lu}[\p{L}\p{N}&'’-]*`;
+const ORG_CUE = String.raw`(?:de la part d[e’']|au nom d[e’']|chez|présidente? d[e’']|directeur d[e’']|[Jj]e dirige|paiement (?:pour|à)|[Ff]acture (?:n[º°o] ?)?\d+ de|[Rr]elevé de compte de|auprès d[e’']|membre d[e’']|employée? d[e’']|représentante? d[e’']|propriétaire d[e’']|on behalf of|[Ss]omeone at|work(?:s|ing)? (?:at|for)|payment (?:to|for)|invoice from|[Ff]rom the team at|CEO of|founder of)`;
+const CUED_ORG = new RegExp(
+	String.raw`(?<![\p{L}\p{N}])${ORG_CUE}[ \t]*${NOT_A_NAME_START}(${CUED_NAME_WORD}(?:[ \t]+${CUED_NAME_WORD}){0,4})`,
+	"gu",
+);
+// The vendor printed under an invoice number: "INVOICE Nº 1234\nDéneigement Alpin",
+// "FACTURE AB0012345\nPLOMBERIE RAPIDE LAVAL (PRL)".
+const INVOICE_ORG = new RegExp(
+	String.raw`(?:INVOICE|FACTURE|Invoice|Facture)[ \t]+(?:N[º°o]\.?[ \t]*)?[A-Z]{0,6}\d{3,}\s+${NOT_A_NAME_START}(${CUED_NAME_WORD}(?:[ \t]+(?:${CUED_NAME_WORD}|\(\p{Lu}+\))){0,4})`,
+	"gu",
+);
 // The name after a greeting, up to a comma, "!" or the line end: "Bonjour Marie,", "Hi John
 // Smith!", "Bonjour M. Tremblay,". Roles and groups ("Dear Valued Customer", "Hello Team",
 // "Bonjour Madame") are not names.
@@ -445,6 +462,14 @@ const PATTERNS: Pattern[] = [
 		re: SUFFIXED_ORG,
 	},
 	{
+		label: "ORG",
+		re: CUED_ORG,
+	},
+	{
+		label: "ORG",
+		re: INVOICE_ORG,
+	},
+	{
 		label: "PERSON",
 		re: GREETED_NAME,
 		valid: (name) =>
@@ -532,7 +557,7 @@ export class RegexPiiDetector implements LocalPiiDetector {
 			}
 		}
 		// Last, so an address or organisation that ends on the same characters keeps its label.
-		spans.push(...placeNameSpans(text));
+		spans.push(...organisationNameSpans(text), ...placeNameSpans(text));
 
 		return deduplicateSpans(spans);
 	}

@@ -238,6 +238,9 @@ find the error types; set B was not looked at until the changes were made. Set B
 | same, with known terms | 0.829 | 0.798 | 0.871 | 0.827 | 0.900 | 0.755 | 4.4% |
 | + built-in place names (no terms) | 0.705 | 0.661 | 0.765 | 0.640 | 0.809 | 0.602 | 3.1% |
 | same, with known terms | 0.847 | 0.828 | 0.872 | 0.827 | 0.900 | 0.980 | 4.4% |
+| same, scored with the offset fix below (no terms) | 0.708 | 0.662 | 0.771 | 0.644 | 0.811 | 0.602 | 3.0% |
+| + organisation cues, invoice vendors, built-in organisation names (no terms) | 0.748 | 0.721 | 0.784 | 0.728 | 0.811 | 0.602 | 3.1% |
+| same, with known terms | 0.865 | 0.860 | 0.871 | 0.862 | 0.903 | 0.980 | 4.4% |
 
 "Extra redaction" is the share of letters and digits redacted outside any labelled value. Known
 terms came from the mail system's own records (contacts, sender names, building names), not from
@@ -254,6 +257,46 @@ is still found. On the public benchmarks strict recall is unchanged (English 0.9
 0.835); the new spans there are real places those sets do not label ("Paris", "France",
 "Madrid"), so unsupported spans rose from 285 to 307 (English) and 211 to 300 (French). Set A
 missed places were mostly a residence name, which belongs in the caller's known terms.
+
+Offsets: the pattern lane reports JavaScript (UTF-16) string indices and the labels use code
+points, so a span after an emoji used to be scored one character late (14 of set B's 500 emails
+have such characters). The scorer now converts; the last three rows use it.
+
+Organisations were the largest group of leaked values on set A (182 of 655 not hidden with
+0.6.0-rc.1). Three rules, chosen on set A and then checked once on set B:
+
+- a name after words that introduce an organisation ("de la part de", "au nom de", "chez",
+  "présidente de", "paiement à/pour", "Facture 123 de", "Relevé de compte de", "auprès de",
+  "on behalf of", "Someone at", "works at", "payment to", "invoice from", "CEO of"), over
+  capitalised words only;
+- the vendor printed on the line under an invoice number ("INVOICE Nº 1234", "FACTURE
+  AB0012345");
+- a list of 112 organisation names written for this package (`organisation-names.ts`: banks,
+  telecoms, utilities, government bodies, couriers, retailers, insurers, airlines), matched
+  like the place names (`name-list.ts`, shared by both lists). Product and software names
+  ("QuickBooks", "Interac", "Instagram", "Google") stay out: the labelling rules do not count
+  them, and on set A they matched 54 times outside any labelled value and never inside one.
+  "UPS" and a bare "TD" stay out too (a backup power supply, an HTML table cell).
+
+With 0.6.0-rc.1 (`outsideLogitBias` 1, through the browser loader) the pattern lane change moves:
+
+| | Hidden | French | English | Organisations | People | Places | Extra redaction |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Set A, place names | 0.784 | 0.750 | 0.825 | 0.722 | 0.877 | 0.831 | 3.2% |
+| Set A, + organisation rules | 0.827 | 0.812 | 0.845 | 0.809 | 0.877 | 0.831 | 3.3% |
+| Set B, place names | 0.778 | 0.750 | 0.817 | 0.739 | 0.891 | 0.663 | 3.4% |
+| **Set B, + organisation rules** | **0.811** | **0.800** | **0.824** | **0.808** | **0.891** | **0.663** | **3.4%** |
+| Set B, place names, with known terms | 0.875 | 0.862 | 0.893 | 0.866 | 0.937 | 0.990 | 4.7% |
+| **Set B, + organisation rules, with known terms** | **0.891** | **0.888** | **0.895** | **0.899** | **0.937** | **0.990** | **4.7%** |
+
+GLiNER-PII (DeBERTa base, server-size) hides 0.866 of set B at cutoff 0.3 with 4.2% extra
+redaction. Simulated rules left out: any CamelCase word ("ToitPro"; +0.006 hidden for
++0.38 points of extra redaction on set A, mostly product names and random tokens) and a bare
+"with" cue (more product names than organisations). On the public benchmarks strict recall is
+unchanged (English 0.969, French 0.835); unsupported spans rose from 307 to 312 (English) and
+300 to 304 (French), ORG spans on Few-NERD negative sentences from 13 to 27 (real organisations
+those rows do not label) and in this repository's `src/` from 6 to 10 (company names in IP
+lookup fixtures).
 
 ## Browser Performance Evaluation
 
