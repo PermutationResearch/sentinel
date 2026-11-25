@@ -236,14 +236,24 @@ find the error types; set B was not looked at until the changes were made. Set B
 | same, with known terms | 0.820 | 0.789 | 0.861 | 0.827 | 0.900 | 0.755 | 4.4% |
 | + Québec streets without a type ("1234 Sherbrooke Est") (no terms) | 0.686 | 0.628 | 0.763 | 0.640 | 0.809 | 0.367 | 3.0% |
 | same, with known terms | 0.829 | 0.798 | 0.871 | 0.827 | 0.900 | 0.755 | 4.4% |
+| + built-in place names (no terms) | 0.705 | 0.661 | 0.765 | 0.640 | 0.809 | 0.602 | 3.1% |
+| same, with known terms | 0.847 | 0.828 | 0.872 | 0.827 | 0.900 | 0.980 | 4.4% |
 
 "Extra redaction" is the share of letters and digits redacted outside any labelled value. Known
 terms came from the mail system's own records (contacts, sender names, building names), not from
 the test labels. A placeholder left by an earlier redaction inside a labelled value
 ("[REDACTED_POSTAL]") is not counted as leaked; the rows above use that rule. The 8-layer
 0.5.0-rc.1 scores within 0.01 of 0.4.0-rc.1 on these sets. Still weak:
-street addresses (0.60 hidden on set B after the Québec street rules) and account numbers
-(0.25 of 16).
+street addresses (0.62 hidden on set B) and account numbers (0.25 of 16).
+
+The place names are a list written for this package (Québec municipalities, regions and
+neighbourhoods; Canadian provinces and cities; countries; US states; large cities abroad), matched
+without accents, with "St"/"Ste" read as "Saint"/"Sainte", only where the list's capitals are
+kept and never inside a longer hyphenated name ("Hydro-Québec"). Every span the lane found before
+is still found. On the public benchmarks strict recall is unchanged (English 0.969, French
+0.835); the new spans there are real places those sets do not label ("Paris", "France",
+"Madrid"), so unsupported spans rose from 285 to 307 (English) and 211 to 300 (French). Set A
+missed places were mostly a residence name, which belongs in the caller's known terms.
 
 ## Browser Performance Evaluation
 

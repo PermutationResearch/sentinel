@@ -356,3 +356,59 @@ test("structured-pii: long runs without an @ stay fast", () => {
 		`100k-character token took ${elapsed.toFixed(0)} ms`,
 	);
 });
+
+test("structured-pii: built-in place names, however they are written", () => {
+	assertFinds("La réunion est à Saint-Jean-sur-Richelieu demain.", [
+		"LOCATION:Saint-Jean-sur-Richelieu",
+	]);
+	assertFinds("Elle déménage à Newfoundland and Labrador cet été.", [
+		"LOCATION:Newfoundland and Labrador",
+	]);
+	assertFinds("Livraison à Ste-Foy, puis à Sainte Foy.", [
+		"LOCATION:Ste-Foy",
+		"LOCATION:Sainte Foy",
+	]);
+	assertFinds("He moved from Montreal to QUEBEC last year.", [
+		"LOCATION:Montreal",
+		"LOCATION:QUEBEC",
+	]);
+	assertFinds("Nos bureaux de l'Estrie et d'Alma ferment.", [
+		"LOCATION:Estrie",
+		"LOCATION:Alma",
+	]);
+	assertFinds("Bienvenue à L'Assomption et à Val-d'Or.", [
+		"LOCATION:L'Assomption",
+		"LOCATION:Val-d'Or",
+	]);
+	assertFinds("Vol vers la République dominicaine.", [
+		"LOCATION:République dominicaine",
+	]);
+});
+
+test("structured-pii: place names are not read into ordinary words or longer names", () => {
+	for (const text of [
+		"Hydro-Québec a coupé le courant.",
+		"Il travaillait chez Québec-Téléphone.",
+		"le nom laval est en minuscules",
+		"La tuque de Marie est rouge. La plaine est grande.",
+		"Nice to meet you. Price: 28 $ per unit.",
+	]) {
+		assertNoLabel(text, "LOCATION");
+	}
+});
+
+test("structured-pii: a town inside a street address stays part of the address", () => {
+	const text = "Adresse : 1234, rue Sainte-Catherine Ouest, Montréal (Québec) H3B 1A7";
+	assertNoLabel(text, "LOCATION");
+	assert.ok(
+		found(text).some((span) => span.startsWith("ADDRESS:") && span.includes("Montréal")),
+		`expected one ADDRESS span through the town, got ${JSON.stringify(found(text))}`,
+	);
+});
+
+test("structured-pii: many capitalised words stay fast", () => {
+	const started = performance.now();
+	detector.detect("Montréal Saint Jean Rue Avenue ".repeat(20_000));
+	const elapsed = performance.now() - started;
+	assert.ok(elapsed < 1500, `100k capitalised words took ${elapsed.toFixed(0)} ms`);
+});

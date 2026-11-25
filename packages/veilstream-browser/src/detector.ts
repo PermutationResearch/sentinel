@@ -1,4 +1,5 @@
 import type { BrowserPiiSpan, LocalPiiDetector } from "./types.js";
+import { placeNameSpans } from "./place-names.js";
 
 interface Pattern {
 	label: string;
@@ -530,6 +531,8 @@ export class RegexPiiDetector implements LocalPiiDetector {
 				match = re.exec(text);
 			}
 		}
+		// Last, so an address or organisation that ends on the same characters keeps its label.
+		spans.push(...placeNameSpans(text));
 
 		return deduplicateSpans(spans);
 	}
