@@ -275,6 +275,24 @@ const INVOICE_ORG = new RegExp(
 	String.raw`(?:INVOICE|FACTURE|Invoice|Facture)[ \t]+(?:N[º°o]\.?[ \t]*)?[A-Z]{0,6}\d{3,}\s+${NOT_A_NAME_START}(${CUED_NAME_WORD}(?:[ \t]+(?:${CUED_NAME_WORD}|\(\p{Lu}+\))){0,4})`,
 	"gu",
 );
+// A Québec business name led by its trade: "Gestion Tremblay", "Plomberie Rapide Laval",
+// "Protection incendie Boréal", "Les Entreprises Gagnon". French trade words only: "Construction
+// Contract" and "Ventilation System" are English headings.
+const TRADE_WORD = String.raw`(?:Gestion|Groupe|Les Entreprises|Entreprises|Plomberie|Électricité|Electricite|Toitures?|Nettoyage|Sécurité|Securite|Protection [Ii]ncendie|Rénovations?|Peinture|Déneigement|Paysagement|Ascenseurs|Serrurerie|Chauffage|Climatisation|Éclairage|Eclairage|Aménagement)`;
+const TRADE_LED_ORG = new RegExp(
+	String.raw`(?<![\p{L}\p{N}])${TRADE_WORD}[ \t]+${NOT_A_NAME_START}${CUED_NAME_WORD}(?:[ \t]+${CUED_NAME_WORD}){0,3}`,
+	"gu",
+);
+// ... or ending with it: "Lavage Boréal Environnement", "Tremblay Immobilier", "Nordik Gestion".
+// French trade words only: English title-case headings end in "Design", "Solutions" or
+// "Technologies" ("Product Design"). A job title ("Votre Courtier Immobilier") or a generic phrase
+// ("Gestion Immobilière") is no name.
+const TRADE_TAIL =
+	"(?:Immobilier|Immobilière|Environnement|Électrique|Plomberie|Gestion|Assurances|Ascenseurs|Toitures|Rénovation|Entretien)";
+const TRADE_TAILED_ORG = new RegExp(
+	String.raw`(?<![\p{L}\p{N}])${NOT_A_NAME_START}(?!(?:Courti[eè]re?|Agente?|Conseill[eè]re?|Gestion|Groupe|Services?|Votre|Notre|Your|Our|The|This|Le|La|Les|Ce|Cette|Un|Une)[ \t])${CUED_NAME_WORD}(?:[ \t]+${CUED_NAME_WORD}){0,2}[ \t]+${TRADE_TAIL}(?![\p{L}\p{N}])`,
+	"gu",
+);
 // The name after a greeting, up to a comma, "!" or the line end: "Bonjour Marie,", "Hi John
 // Smith!", "Bonjour M. Tremblay,". Roles and groups ("Dear Valued Customer", "Hello Team",
 // "Bonjour Madame") are not names.
@@ -289,6 +307,32 @@ const GREETED_NAME = new RegExp(
 	String.raw`(?<![\p{L}])${GREETING}[ \t]+(?:(?:M\.|Mme|Mr\.?|Mrs\.?|Ms\.?|Dr\.?|Me)[ \t]+)?(\p{Lu}[\p{Ll}'’-]+(?:[ \t]+\p{Lu}[\p{Ll}'’-]+)?)(?=[ \t]*(?:[,!:]|\r?\n|$))`,
 	"gu",
 );
+// A name after a title, the title left out: "M. Tremblay", "Mme Roy", "Monsieur Gagnon", "Dr. Smith".
+const TITLED_NAME =
+	/(?<![\p{L}\p{N}])(?:M\.|Mme|Mlle|Monsieur|Madame|Mr\.?|Mrs\.?|Ms\.?|Dr\.?)[ \t]+(\p{Lu}[\p{Ll}'’-]+(?:[ \t]+\p{Lu}[\p{Ll}'’-]+)?)/gu;
+// A mention in a message: "@Marie Tremblay, peux-tu ...". Not the domain of an email address, not
+// a handle ("@AthleticaUSA").
+const MENTIONED_NAME =
+	/(?<![\p{L}\p{N}.])@(\p{Lu}[\p{Ll}'’-]+(?:[ \t]+\p{Lu}[\p{Ll}'’-]+)?)(?![\p{L}\p{N}_])/gu;
+// An initial and a surname: "J. Tremblay", "F. Pouliot-Gagnon". Not "M." (the title Monsieur),
+// not at a line start ("A. Les travaux", "I. Résumé" number an outline), not code ("W.Root"),
+// not a compass point or a code's last letter ("45.5 N, 73.6 W. Then", "ID-619-B. Next").
+const INITIAL_NAME =
+	/(?<=[^\r\n])(?<![\p{L}\p{N}.-])(?<!\d[ \t])(?!M\.)\p{Lu}\.[ \t]+(?!(?:Les|La|Le|Des|Du|Ce|Il|Elle|The|This|That|These|It|If|In|On|At|For|And|But|We|You)(?![\p{L}\p{N}]))\p{Lu}\p{Ll}+(?:-\p{Lu}\p{Ll}+)?/gu;
+// The name on its own line under a sign-off: "Bonne journée,\nMarie Tremblay"; not a team or role
+// ("Best,\nYour Banking Team").
+const SIGN_OFF =
+	"(?:Cordialement|Bien à vous|Bien a vous|Bonne journée|Bonne fin de journée|Bonne soirée|Salutations|Au plaisir|Merci beaucoup|Merci|Regards|Best regards|Kind regards|Best|Thanks|Thank you|Sincerely|Cheers)";
+const SIGNED_NAME = new RegExp(
+	String.raw`${SIGN_OFF}[ \t]*[,!.]?[ \t]*\r?\n(?:[ \t]*\r?\n)*[ \t]*(?!(?:Your|Our|The|Votre|Notre|Le|La|Les)(?![\p{L}\p{N}])|L['’])(\p{Lu}[\p{Ll}'’-]+(?:[ \t]+\p{Lu}[\p{L}'’-]+){0,2})(?=[ \t]*(?:\r?\n|$))`,
+	"gu",
+);
+/** Roles and groups ("Madame Gestionnaire", "Hello Team") are not names. */
+function isPersonName(name: string): boolean {
+	return !name
+		.split(/[ \t]+/)
+		.some((word) => NOT_A_GREETED_NAME.has(word.toLowerCase()));
+}
 const PHONE_EXTENSION = String.raw`(?:\s*(?:x|ext\.?|[Pp]oste)\s*\d{1,6})?`;
 // French and Québec formats: 51 Rue du Four, 75006 Paris; 4500, boul. Henri-Bourassa Est, app. 302,
 // Montréal (Québec) H2B 1T4
@@ -470,12 +514,35 @@ const PATTERNS: Pattern[] = [
 		re: INVOICE_ORG,
 	},
 	{
+		label: "ORG",
+		re: TRADE_LED_ORG,
+	},
+	{
+		label: "ORG",
+		re: TRADE_TAILED_ORG,
+	},
+	{
 		label: "PERSON",
 		re: GREETED_NAME,
-		valid: (name) =>
-			!name
-				.split(/[ \t]+/)
-				.some((word) => NOT_A_GREETED_NAME.has(word.toLowerCase())),
+		valid: isPersonName,
+	},
+	{
+		label: "PERSON",
+		re: TITLED_NAME,
+		valid: isPersonName,
+	},
+	{
+		label: "PERSON",
+		re: MENTIONED_NAME,
+	},
+	{
+		label: "PERSON",
+		re: INITIAL_NAME,
+	},
+	{
+		label: "PERSON",
+		re: SIGNED_NAME,
+		valid: isPersonName,
 	},
 	{
 		label: "PERSON",

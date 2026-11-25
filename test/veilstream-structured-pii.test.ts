@@ -467,6 +467,50 @@ test("structured-pii: the vendor printed under an invoice number", () => {
 	assertNoLabel("Facture 2024\r\nBonjour Marie,", "ORG");
 });
 
+test("structured-pii: a Québec business name led or ended by its trade", () => {
+	assertFinds(
+		"Gestion Boréal a envoyé la soumission de Plomberie Rapide Laval.",
+		["ORG:Gestion Boréal", "ORG:Plomberie Rapide Laval"],
+	);
+	assertFinds(
+		"Le relevé de Tremblay Immobilier et de Nordik Gestion est joint.",
+		["ORG:Tremblay Immobilier", "ORG:Nordik Gestion"],
+	);
+	for (const text of [
+		"This Construction Contract outlines the Product Design work.",
+		"Our Quality Assurance Plan follows.",
+		"Votre Courtier Immobilier vous rappellera.",
+	]) {
+		assertNoLabel(text, "ORG");
+	}
+});
+
+test("structured-pii: names after a title, a mention, an initial or a sign-off", () => {
+	assertFinds("Hier, M. Gagnon a appelé et Mme Roy aussi.", [
+		"PERSON:Gagnon",
+		"PERSON:Roy",
+	]);
+	assertFinds("@Marie Tremblay, peux-tu confirmer?", ["PERSON:Marie Tremblay"]);
+	assertFinds("Présents : P. Lavoie, F. Pouliot-Gagnon", [
+		"PERSON:P. Lavoie",
+		"PERSON:F. Pouliot-Gagnon",
+	]);
+	assertFinds("Merci de votre aide.\n\nBonne journée,\nSophie Lambert\n", [
+		"PERSON:Sophie Lambert",
+	]);
+	for (const text of [
+		"await this.getFromCache(W.Root);",
+		"Situé au 45.5 N, 73.6 W. Then turn left.",
+		"Plan :\nI. Résumé\nII. Budget",
+		"Code ID-619-B. Production starts Monday.",
+		"Thanks for reading.\n\nBest,\nYour Fitness Coach\n",
+		"Merci!\n\nCordialement,\nL'équipe Nordik\n",
+		"Follow us: @AthleticaUSA",
+	]) {
+		assertNoLabel(text, "PERSON");
+	}
+});
+
 test("structured-pii: many capitalised words stay fast", () => {
 	const started = performance.now();
 	detector.detect("Montréal Saint Jean Rue Avenue ".repeat(20_000));
