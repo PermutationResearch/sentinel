@@ -37,6 +37,12 @@ export type {
 export { createPrivacyFetch, privacyFetch } from "./privacy-fetch.js";
 export { RegexPiiDetector } from "./detector.js";
 export {
+	createKnownTermsPiiDetector,
+	type KnownTerm,
+	type KnownTermsDetectorOptions,
+	KnownTermsPiiDetector,
+} from "./known-terms-detector.js";
+export {
 	createLocalHeuristicPiiDetector,
 	createLocalMlPiiDetector,
 	LocalHeuristicPiiDetector,
@@ -87,7 +93,9 @@ export async function createVeilStreamBrowser(
 	return new InlineVeilStream(mode, localVault, options);
 }
 
-export function renderPrivacyReceipt(receipt: SanitizeResult["receipt"]): string {
+export function renderPrivacyReceipt(
+	receipt: SanitizeResult["receipt"],
+): string {
 	if (!receipt.piiRemoved) return "No PII detected before send";
 	const categories = receipt.categories.join(", ");
 	return `PII removed before send: ${receipt.spansCount} span${receipt.spansCount === 1 ? "" : "s"} (${categories})`;
@@ -152,7 +160,10 @@ class WorkerVeilStream implements VeilStreamBrowser {
 		this.worker.addEventListener("error", this.handleError);
 	}
 
-	sanitize(text: string, options: SanitizeOptions = {}): Promise<SanitizeResult> {
+	sanitize(
+		text: string,
+		options: SanitizeOptions = {},
+	): Promise<SanitizeResult> {
 		const id = this.nextId++;
 		const message: WorkerRequest = {
 			type: "sanitize",
