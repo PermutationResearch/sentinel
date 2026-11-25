@@ -251,6 +251,32 @@ test("structured-pii: French cue words and Québec formats", () => {
 	assertFinds("Né le 15 janvier 1984 à Laval", ["DATE:15 janvier 1984"]);
 });
 
+test("structured-pii: the name after a greeting, but not a role or a group", () => {
+	assertFinds("Bonjour Marie,\nVoici la facture.", ["PERSON:Marie"]);
+	assertFinds("Hi John Smith! See below.", ["PERSON:John Smith"]);
+	assertFinds("Bonjour M. Tremblay,", ["PERSON:Tremblay"]);
+	assertFinds("Merci Pierre!", ["PERSON:Pierre"]);
+	for (const text of [
+		"Bonjour à tous,",
+		"Hello Team,",
+		"Bonjour Madame,",
+		"Dear Valued Customer,",
+		"Dear Support Team,",
+		"Hi there, thanks",
+	]) {
+		assertNoLabel(text, "PERSON");
+	}
+});
+
+test("structured-pii: upper-case street types and non-breaking hyphens", () => {
+	assertFinds("Sent: 1234 RUE PRINCIPALE, Laval", [
+		"ADDRESS:1234 RUE PRINCIPALE, Laval",
+	]);
+	assertFinds("Adresse : 1234‑302 Rue Saint‑Denis, Montréal (Québec)", [
+		"ADDRESS:1234‑302 Rue Saint‑Denis, Montréal (Québec)",
+	]);
+});
+
 test("structured-pii: organisations marked by a syndicate cue or a legal suffix", () => {
 	assertFinds("RE: SDC Le Boisé - facture", ["ORG:SDC Le Boisé"]);
 	assertFinds("Syndicat de la copropriété Les Jardins du Parc", [

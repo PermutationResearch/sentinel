@@ -257,19 +257,32 @@ const SYNDICATE_ORG = new RegExp(
 	String.raw`(?<![\p{L}\p{N}])${SYNDICATE_CUE}[ \t]+(?:(?:du|de|des|la|le|les|DU|DE|DES|LA|LE|LES)[ \t]+|[LlDd]['’])?${ORG_NAME_WORD}(?:[ \t]+(?:${ORG_NAME_WORD}|de|du|des|la|le|les|et|sur)){0,3}`,
 	"gu",
 );
+// The name after a greeting, up to a comma, "!" or the line end: "Bonjour Marie,", "Hi John
+// Smith!", "Bonjour M. Tremblay,". Roles and groups ("Dear Valued Customer", "Hello Team",
+// "Bonjour Madame") are not names.
+const GREETING = "(?:[Bb]onjour|[Bb]onsoir|[Ss]alut|[Aa]ll[oô]|[Hh]i|[Hh]ello|[Hh]ey|[Dd]ear|[Cc]h[èe]re?s?|[Mm]erci|[Tt]hanks|[Tt]hank you|[Gg]ood morning|[Bb]on matin)";
+const NOT_A_GREETED_NAME = new Set(
+	"madame monsieur mesdames messieurs mme team équipe equipe all everyone tous toutes sir madam there again beaucoup encore client clients cliente customer customers valued policyholder policyholders support owner owners vehicle property beneficiary beneficiaries employee employees voter voters insurance provider stakeholder stakeholders account holder holders user users bank tenant tenants investor investors cardholder claimant claims department commission election specialist funder funders member members resident residents colleague colleagues partner partners friend friends manager applicant candidate patient parent parents student students board committee staff personnel admin administrator subscriber subscribers reader readers guest guests service services locataire locataires copropriétaire copropriétaires propriétaire propriétaires résident résidents membre membres collègue collègues partenaire partenaires administrateur administrateurs conseil comité gestionnaire".split(
+		" ",
+	),
+);
+const GREETED_NAME = new RegExp(
+	String.raw`(?<![\p{L}])${GREETING}[ \t]+(?:(?:M\.|Mme|Mr\.?|Mrs\.?|Ms\.?|Dr\.?|Me)[ \t]+)?(\p{Lu}[\p{Ll}'’-]+(?:[ \t]+\p{Lu}[\p{Ll}'’-]+)?)(?=[ \t]*(?:[,!:]|\r?\n|$))`,
+	"gu",
+);
 const PHONE_EXTENSION = String.raw`(?:\s*(?:x|ext\.?|[Pp]oste)\s*\d{1,6})?`;
 // French and Québec formats: 51 Rue du Four, 75006 Paris; 4500, boul. Henri-Bourassa Est, app. 302,
 // Montréal (Québec) H2B 1T4
-const FR_STREET_TYPE = String.raw`(?:[Rr]ue|[Bb]oul(?:evard)?\.?|[Aa]v(?:enue)?\.?|[Cc]h(?:emin)?\.?|[Rr]ang|[Mm]ont[ée]e|[Cc][ôo]te|[Cc]roissant|[Tt]errasse|[Pp]romenade|[Pp]lace|[Rr]oute|[Aa]utoroute|[Qq]uai|[Aa]ll[ée]e|[Ii]mpasse|[Rr]uelle|Calle)`;
+const FR_STREET_TYPE = String.raw`(?:[Rr]ue|[Bb]oul(?:evard)?\.?|[Aa]v(?:enue)?\.?|[Cc]h(?:emin)?\.?|[Rr]ang|[Mm]ont[ée]e|[Cc][ôo]te|[Cc]roissant|[Tt]errasse|[Pp]romenade|[Pp]lace|[Rr]oute|[Aa]utoroute|[Qq]uai|[Aa]ll[ée]e|[Ii]mpasse|[Rr]uelle|Calle|RUE|BOUL(?:EVARD)?\.?|AV(?:ENUE)?\.?|CH(?:EMIN)?\.?|RANG|MONT[ÉE]E|C[ÔO]TE|ROUTE)`;
 // A name word may end in an abbreviation's dot ("Ste. Rose") but not in a sentence's full stop.
-const FR_NAME_WORD = String.raw`\p{Lu}[\p{L}\p{N}'’-]*(?:\.(?=[ \t]+\p{Lu}))?`;
+const FR_NAME_WORD = String.raw`\p{Lu}[\p{L}\p{N}'’\u2010\u2011-]*(?:\.(?=[ \t]+\p{Lu}))?`;
 const FR_PLACE_WORD = String.raw`\p{Lu}[\p{L}'’-]*(?![\p{L}\p{N}'’-])`;
 const FR_UNIT = String.raw`(?:[Aa]pp(?:artement)?\.?|[Aa]pt\.?|[Bb]ureau|[Ll]ocal|[Ss]uite|[Uu]nit[ée]|[Ll]ogement)[ \t]*#?[ \t]*[A-Za-z0-9-]{1,6}`;
 const CA_PROVINCE = String.raw`(?:\((?:Québec|Qc|QC|Ontario|Ont\.)\)|(?:QC|Qc|ON|NB|NS|PE|NL|MB|SK|AB|BC)(?![\p{L}\p{N}]))`;
 // Canadian postal codes use neither D, F, I, O, Q nor U, and no W or Z in first position.
 const CA_POSTCODE = String.raw`[ABCEGHJ-NPRSTVXY]\d[ABCEGHJ-NPRSTV-Z][ -]?\d[ABCEGHJ-NPRSTV-Z]\d`;
 const FR_ADDRESS = new RegExp(
-	String.raw`(?<![\p{L}\p{N}.,-])(?:\d{1,5}-)?\d{1,6}[A-Za-z]?,?[ \t]+${FR_STREET_TYPE}[ \t]+(?:(?:de|du|des|la|le)[ \t]+|[dl]['’]){0,2}${FR_NAME_WORD}(?:[ \t]+(?:(?:de|du|des|la|le|et|sur|aux?)[ \t]+|[dl]['’])?${FR_NAME_WORD}){0,4}(?:,?[ \t]*${FR_UNIT})?(?:,?\s*\d{5},?[ \t]+${FR_PLACE_WORD}(?:[ \t-]+${FR_PLACE_WORD}){0,3}(?:[ \t]+CEDEX(?:[ \t]+\d{1,2})?)?)?(?:,[ \t]*${FR_PLACE_WORD}(?:[ \t]+${FR_PLACE_WORD}){0,3})?(?:[ \t]*,?[ \t]*${CA_PROVINCE})?(?:[ \t]*,?[ \t]*${CA_POSTCODE}(?![\p{L}\p{N}]))?(?:,[ \t]*${COUNTRY})?`,
+	String.raw`(?<![\p{L}\p{N}.,\u2010\u2011-])(?:\d{1,5}[\u2010\u2011-])?\d{1,6}[A-Za-z]?,?[ \t]+${FR_STREET_TYPE}[ \t]+(?:(?:de|du|des|la|le)[ \t]+|[dl]['’]){0,2}${FR_NAME_WORD}(?:[ \t]+(?:(?:de|du|des|la|le|et|sur|aux?)[ \t]+|[dl]['’])?${FR_NAME_WORD}){0,4}(?:,?[ \t]*${FR_UNIT})?(?:,?\s*\d{5},?[ \t]+${FR_PLACE_WORD}(?:[ \t-]+${FR_PLACE_WORD}){0,3}(?:[ \t]+CEDEX(?:[ \t]+\d{1,2})?)?)?(?:,[ \t]*${FR_PLACE_WORD}(?:[ \t]+${FR_PLACE_WORD}){0,3})?(?:[ \t]*,?[ \t]*${CA_PROVINCE})?(?:[ \t]*,?[ \t]*${CA_POSTCODE}(?![\p{L}\p{N}]))?(?:,[ \t]*${COUNTRY})?`,
 	"gu",
 );
 
@@ -406,6 +419,14 @@ const PATTERNS: Pattern[] = [
 	{
 		label: "ORG",
 		re: SUFFIXED_ORG,
+	},
+	{
+		label: "PERSON",
+		re: GREETED_NAME,
+		valid: (name) =>
+			!name
+				.split(/[ \t]+/)
+				.some((word) => NOT_A_GREETED_NAME.has(word.toLowerCase())),
 	},
 	{
 		label: "PERSON",

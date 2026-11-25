@@ -232,10 +232,14 @@ find the error types; set B was not looked at until the changes were made. Set B
 | + syndicate and legal-suffix rules | 0.657 | 0.585 | 0.754 | 0.640 | 0.743 | 0.367 | 3.0% |
 | + known terms, full names only | 0.748 | 0.696 | 0.819 | 0.743 | 0.794 | 0.745 | 3.2% |
 | + known terms with single-word names | 0.810 | 0.772 | 0.861 | 0.827 | 0.869 | 0.755 | 4.4% |
+| + greeting names, upper-case street types (no terms) | 0.676 | 0.618 | 0.754 | 0.640 | 0.806 | 0.367 | 3.0% |
+| same, with known terms | 0.820 | 0.789 | 0.861 | 0.827 | 0.900 | 0.755 | 4.4% |
 
 "Extra redaction" is the share of letters and digits redacted outside any labelled value. Known
 terms came from the mail system's own records (contacts, sender names, building names), not from
-the test labels. The 8-layer 0.5.0-rc.1 scores within 0.01 of 0.4.0-rc.1 on these sets. Still weak:
+the test labels. A placeholder left by an earlier redaction inside a labelled value
+("[REDACTED_POSTAL]") is not counted as leaked; the rows above use that rule. The 8-layer
+0.5.0-rc.1 scores within 0.01 of 0.4.0-rc.1 on these sets. Still weak:
 street addresses (0.44 hidden on set B) and account numbers (0.25 of 16).
 
 ## Browser Performance Evaluation
