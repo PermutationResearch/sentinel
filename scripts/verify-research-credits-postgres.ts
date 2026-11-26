@@ -3,8 +3,10 @@
  * rules where the memory store cannot prove them: a payment notice delivered
  * twice (or many times at once) credits once, holds taken at the same time
  * never spend more than the balance, a hold settles once, an expired hold stops
- * counting, desk tokens resolve and revoke, and an API-credit top-up with a
- * Checkout Session id is credited once.
+ * counting, desk tokens resolve and revoke, Research MCP sign-ins rotate their
+ * refresh token once under concurrent refreshes, end when a replaced token is
+ * presented again and expire their access tokens, and an API-credit top-up
+ * with a Checkout Session id is credited once.
  *
  * Run with npm run verify:research-credits-postgres against a throwaway
  * database whose name contains test, verify, verification or isolated, as a
@@ -24,6 +26,10 @@ import {
 	pgResearchDeskTokenStore,
 	prepareResearchDeskTokenTable,
 } from "../src/research-desk-tokens.js";
+import {
+	pgResearchOAuthStore,
+	prepareResearchOAuthTable,
+} from "../src/research-oauth.js";
 import {
 	addCreditsAuthoritative,
 	createEmailUserAuthoritative,
@@ -52,6 +58,7 @@ try {
 	const role = await assertPostgresRuntimeRoleSafe(pool);
 	await prepareResearchCreditTables(pool);
 	await prepareResearchDeskTokenTable(pool);
+	await prepareResearchOAuthTable(pool);
 	const credits = pgResearchCreditStore(pool);
 
 	// A notice delivered many times at once credits once.
@@ -113,6 +120,68 @@ try {
 	assert.equal(await tokens.revokeAllForUser(userId), 1);
 	assert.equal(await tokens.resolve(second.token), null);
 
+	// Research MCP sign-ins: a refresh token rotates once however many refreshes
+	// race; the token it replaced, presented after the grace, ends the sign-in;
+	// an access token stops at its expiry; revoking ends one, then all.
+	const signIns = pgResearchOAuthStore(pool, {
+		accessTtlMs: 400,
+		reuseGraceMs: 50,
+	});
+	const grant = {
+		userId,
+		clientId: "https://client.verify.test/client.json",
+		clientName: "Verifier",
+		scope: "research",
+		resource: "https://sentinel.verify.test/research/mcp",
+	};
+	const signedIn = await signIns.create(grant);
+	assert.deepEqual(await signIns.resolveAccess(signedIn.accessToken), {
+		userId,
+		resource: grant.resource,
+	});
+	const raced = await Promise.all(
+		Array.from({ length: 10 }, () =>
+			signIns.refresh(signedIn.refreshToken, grant.clientId),
+		),
+	);
+	const winners = raced.filter((r) => r !== null);
+	assert.equal(winners.length, 1, "one of 10 concurrent refreshes rotates");
+	const rotated = winners[0] as NonNullable<(typeof winners)[0]>;
+	assert.equal(await signIns.resolveAccess(signedIn.accessToken), null);
+	assert.equal(
+		await signIns.refresh(
+			rotated.refreshToken,
+			"https://other.verify.test/c.json",
+		),
+		null,
+		"another client's refresh is refused",
+	);
+	assert.ok(await signIns.resolveAccess(rotated.accessToken));
+	await sleep(500);
+	assert.equal(
+		await signIns.resolveAccess(rotated.accessToken),
+		null,
+		"the access token expired",
+	);
+	assert.equal(
+		await signIns.refresh(signedIn.refreshToken, grant.clientId),
+		null,
+	);
+	assert.equal(
+		await signIns.refresh(rotated.refreshToken, grant.clientId),
+		null,
+		"the replaced token, past the grace, ended the sign-in",
+	);
+	assert.deepEqual(await signIns.list(userId), []);
+	const kept = await signIns.create(grant);
+	await signIns.create(grant);
+	const listed = await signIns.list(userId);
+	assert.equal(listed.length, 2);
+	assert.equal(await signIns.revoke(userId, kept.grantId), true);
+	assert.equal(await signIns.revoke("someone-else", listed[0].id), false);
+	assert.equal(await signIns.revokeAllForUser(userId), 1);
+	assert.equal(await signIns.resolveAccess(kept.accessToken), null);
+
 	// An API-credit top-up keyed by its Checkout Session credits once, even when
 	// its notices arrive together.
 	const apiUser = await createEmailUserAuthoritative(
@@ -141,6 +210,7 @@ try {
 				"concurrent settles of one hold charged once",
 				"expired hold stopped counting",
 				"desk tokens resolve, revoke one, revoke all",
+				"1 of 10 concurrent refreshes rotated a sign-in; a replaced token past the grace ended it; access expired; revoke one, revoke all",
 				"API-credit top-up credited once across 8 concurrent deliveries",
 			],
 		}),
@@ -158,6 +228,10 @@ try {
 	);
 	await pool.query(
 		"DELETE FROM sentinel_research_desk_tokens WHERE user_id = $1",
+		[userId],
+	);
+	await pool.query(
+		"DELETE FROM sentinel_research_oauth_grants WHERE user_id = $1",
 		[userId],
 	);
 	if (apiUserId) {

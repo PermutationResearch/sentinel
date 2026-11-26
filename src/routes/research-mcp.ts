@@ -1,10 +1,15 @@
 /**
  * Hosted Research MCP gateway — /research/mcp
  *
- * A customer connects their own assistant (Claude Code, Codex) here, with a
- * desk token as the bearer key: `claude mcp add --transport http research
- * <url> --header "Authorization: Bearer rdt_…"`, or Codex's
- * `bearer_token_env_var`. The research tools run in the hosted Research MCP
+ * A customer connects their own assistant here. Claude Code and Codex can
+ * send a desk token as the bearer key: `claude mcp add --transport http
+ * research <url> --header "Authorization: Bearer rdt_…"`, or Codex's
+ * `bearer_token_env_var`. claude.ai, Claude Desktop and ChatGPT sign in with
+ * OAuth instead (routes/research-oauth.ts): their access tokens are accepted
+ * here only when issued for this resource, and a request without a valid
+ * token gets the 401 that points them at the sign-in (RFC 9728).
+ *
+ * The research tools run in the hosted Research MCP
  * service (HSM-II `web/market-desk/research/hosted-mcp-server.mjs`), which
  * answers only this gateway: every message is forwarded with the gateway
  * secret and the account it is for. No model runs on either side; the
@@ -25,6 +30,10 @@ import { Hono } from "hono";
 import { logger } from "../logger.js";
 import type { ResearchCreditStore } from "../research-credits.js";
 import type { ResearchDeskTokenStore } from "../research-desk-tokens.js";
+import {
+	RESEARCH_OAUTH_ACCESS_PREFIX,
+	type ResearchOAuthStore,
+} from "../research-oauth.js";
 import type { HonoEnv } from "../types.js";
 
 export type ResearchMcpUpstream = {
@@ -37,6 +46,15 @@ export type ResearchMcpUpstream = {
 export type ResearchMcpRouterDeps = {
 	credits: ResearchCreditStore;
 	tokens: ResearchDeskTokenStore;
+	/** OAuth sign-ins; absent, only desk tokens are accepted. */
+	oauth?: {
+		grants: Pick<ResearchOAuthStore, "resolveAccess">;
+		/** This gateway's address: an access token for anything else is refused. */
+		resource: string;
+		/** Its protected-resource metadata, named in every 401. */
+		resourceMetadataUrl: string;
+		scope: string;
+	};
 	/** Absent, every message answers 503. */
 	upstream?: ResearchMcpUpstream;
 	/** What one lookup costs, in micro-dollars; absent, every message answers 503. */
@@ -225,6 +243,22 @@ export function createResearchMcpRouter(
 		else running.delete(userId);
 	};
 
+	/** The account a desk token or an OAuth access token for this resource belongs to. */
+	async function accountOf(bearer: string): Promise<string | null> {
+		const oauth = deps.oauth;
+		if (!oauth || !bearer.startsWith(RESEARCH_OAUTH_ACCESS_PREFIX))
+			return deps.tokens.resolve(bearer);
+		const grant = await oauth.grants.resolveAccess(bearer);
+		return grant?.resource === oauth.resource ? grant.userId : null;
+	}
+
+	/** The 401 challenge: with OAuth, where to find the sign-in (RFC 9728) and the scope to ask for. */
+	function challenge(presented: boolean): string {
+		if (!deps.oauth) return 'Bearer realm="research"';
+		const { resourceMetadataUrl, scope } = deps.oauth;
+		return `Bearer resource_metadata="${resourceMetadataUrl}", scope="${scope}"${presented ? ', error="invalid_token"' : ""}`;
+	}
+
 	router.on(["GET", "DELETE"], "/", () =>
 		reply(
 			405,
@@ -237,10 +271,10 @@ export function createResearchMcpRouter(
 		const bearer = /^Bearer\s+(\S+)$/i.exec(
 			c.req.header("authorization") ?? "",
 		)?.[1];
-		const userId = bearer ? await deps.tokens.resolve(bearer) : null;
+		const userId = bearer ? await accountOf(bearer) : null;
 		if (!userId)
 			return reply(401, rpcError(null, -32001, "The key is not valid"), {
-				"www-authenticate": 'Bearer realm="research"',
+				"www-authenticate": challenge(Boolean(bearer)),
 			});
 		if (!target || !deps.upstream || deps.lookupPriceMicros === undefined)
 			return reply(

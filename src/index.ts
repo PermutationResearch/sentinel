@@ -450,6 +450,16 @@ import {
 	prepareResearchDeskTokenTable,
 	type ResearchDeskTokenStore,
 } from "./research-desk-tokens.js";
+import {
+	memoryResearchOAuthStore,
+	pgResearchOAuthStore,
+	prepareResearchOAuthTable,
+	type ResearchOAuthStore,
+} from "./research-oauth.js";
+import {
+	createResearchOAuthClients,
+	fetchClientDocument,
+} from "./research-oauth-clients.js";
 import { adminRouter } from "./routes/admin.js";
 import { createChatAccountRouter } from "./routes/chat-account.js";
 import { createChatBillingRouter } from "./routes/chat-billing.js";
@@ -468,6 +478,12 @@ import {
 	createResearchModelRouter,
 	researchModelSettingsFromEnv,
 } from "./routes/research-model.js";
+import {
+	createResearchOAuthRouter,
+	RESEARCH_MCP_METADATA_PATH,
+	RESEARCH_MCP_PATH,
+	RESEARCH_MCP_SCOPE,
+} from "./routes/research-oauth.js";
 import { runtimeCacheGet, runtimeCacheSet } from "./runtime-cache.js";
 import { buildSecurityManifest } from "./security-manifest.js";
 import {
@@ -12042,6 +12058,21 @@ const researchCreditsReady = (): ResearchCreditStore => {
 		throw new Error("Research Chat credits are not ready yet");
 	return researchCreditBackend;
 };
+let researchOAuthBackend: ResearchOAuthStore | null =
+	process.env.DATABASE_URL?.trim() ? null : memoryResearchOAuthStore();
+const researchOAuthReady = (): ResearchOAuthStore => {
+	if (!researchOAuthBackend)
+		throw new Error("Research MCP sign-ins are not ready yet");
+	return researchOAuthBackend;
+};
+const researchOAuth: ResearchOAuthStore = {
+	create: (input) => researchOAuthReady().create(input),
+	refresh: (token, clientId) => researchOAuthReady().refresh(token, clientId),
+	resolveAccess: (token) => researchOAuthReady().resolveAccess(token),
+	list: (userId) => researchOAuthReady().list(userId),
+	revoke: (userId, id) => researchOAuthReady().revoke(userId, id),
+	revokeAllForUser: (userId) => researchOAuthReady().revokeAllForUser(userId),
+};
 const researchTokensReady = (): ResearchDeskTokenStore => {
 	if (!researchDeskTokenBackend)
 		throw new Error("Research Chat desk tokens are not ready yet");
@@ -12078,6 +12109,7 @@ app.route(
 	createResearchAccountRouter({
 		credits: researchCredits,
 		tokens: researchDeskTokens,
+		oauth: researchOAuth,
 		devMode: DEV_MODE,
 		baseUrl: BASE_URL,
 		createCheckout: (user, usdAmount, successUrl, cancelUrl) =>
@@ -12096,13 +12128,35 @@ app.route(
 	}),
 );
 // The hosted Research MCP: a customer's own assistant calls the research tools
-// on a desk token, each call charged from the account's credits.
+// on a desk token or an OAuth sign-in, each call charged from the account's
+// credits. Clients name themselves by their metadata document, fetched here.
 const researchMcpSettings = researchMcpSettingsFromEnv();
+const researchMcpBase = BASE_URL.replace(/\/+$/, "");
+app.route(
+	"/",
+	createResearchOAuthRouter({
+		baseUrl: researchMcpBase,
+		grants: researchOAuth,
+		clients: createResearchOAuthClients({
+			allowLoopbackHttp: DEV_MODE,
+			fetchDocument: fetchClientDocument,
+		}),
+		kv: { get: redisGet, set: redisSet, setNx: redisSetNx, del: redisDel },
+		sessionUser: chatSessionUser,
+		signInUrl: `${researchMcpBase}/chat`,
+	}),
+);
 app.route(
 	"/research/mcp",
 	createResearchMcpRouter({
 		credits: researchCredits,
 		tokens: researchDeskTokens,
+		oauth: {
+			grants: researchOAuth,
+			resource: `${researchMcpBase}${RESEARCH_MCP_PATH}`,
+			resourceMetadataUrl: `${researchMcpBase}${RESEARCH_MCP_METADATA_PATH}`,
+			scope: RESEARCH_MCP_SCOPE,
+		},
 		upstream: researchMcpSettings.upstream,
 		lookupPriceMicros: researchMcpSettings.lookupPriceMicros,
 		runPriceMicros: researchMcpSettings.runPriceMicros,
@@ -12119,13 +12173,16 @@ app.route(
 );
 
 // Deleting the account: passkeys, then the account with its Stripe customer,
-// then this browser's cookie. Its desk tokens stop working once it is gone;
+// then this browser's cookie. Its desk tokens and OAuth sign-ins stop working once it is gone;
 // its credit ledger is a payment record and is kept.
 const deleteAccountRecord = async (userId: string) => {
 	const result = await deleteUserAuthoritative(userId, {
 		deleteBillingCustomer: deleteStripeCustomer,
 	});
-	if (result.deleted) await researchDeskTokens.revokeAllForUser(userId);
+	if (result.deleted) {
+		await researchDeskTokens.revokeAllForUser(userId);
+		await researchOAuth.revokeAllForUser(userId);
+	}
 	return result;
 };
 /** The whole deletion, as the retention jobs run it for unconfirmed accounts. */
@@ -12241,6 +12298,8 @@ if (isMainModule) {
 			researchCreditBackend = pgResearchCreditStore(pool);
 			await prepareResearchDeskTokenTable(pool);
 			researchDeskTokenBackend = pgResearchDeskTokenStore(pool);
+			await prepareResearchOAuthTable(pool);
+			researchOAuthBackend = pgResearchOAuthStore(pool);
 			if (OUTBOX_LOCAL_ARCHIVE) {
 				await preparePrivateOutboxArchive(pool);
 				startUserOutboxDispatcher(pool, privateOutboxPublisher(pool, "user"));

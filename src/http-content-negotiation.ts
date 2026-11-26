@@ -13,6 +13,12 @@ const SKIP_JSON_CT = new Set([
 	"/audit",
 ]);
 
+/** OAuth sends forms: the token request and the approval page's answer (RFC 6749). */
+const OAUTH_FORMS = new Set([
+	"/research/oauth/authorize",
+	"/research/oauth/token",
+]);
+
 function consoleFormMutation(path: string): boolean {
 	return (
 		path === "/console/session" ||
@@ -48,6 +54,7 @@ function responseFamily(path: string): "json" | "html" | "text" | "any" {
 	// MCP clients probe with GET for an event stream; the gateway answers 405,
 	// which they understand, rather than the 406 a JSON-only route would give.
 	if (path === "/research/mcp") return "any";
+	if (path === "/research/oauth/authorize") return "html";
 	if (path === "/robots.txt") return "text";
 	if (path === "/billing/success" || path === "/billing/cancel") return "text";
 	if (path === "/billing/webhook") return "any";
@@ -113,6 +120,7 @@ export const requireJsonContentTypeMiddleware: MiddlewareHandler<
 	const path = c.req.path;
 	if (
 		SKIP_JSON_CT.has(path) ||
+		OAUTH_FORMS.has(path) ||
 		consoleFormMutation(path) ||
 		proxyPassthroughMutating(path, method)
 	)

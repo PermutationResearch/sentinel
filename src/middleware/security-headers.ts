@@ -62,6 +62,14 @@ export function securityHeadersMiddleware(
 				"content-security-policy",
 				`default-src 'none'; script-src 'self'${turnstile}; style-src 'self'; connect-src ${chatConnect}; img-src 'self' data:; font-src 'self';${turnstile ? ` frame-src${turnstile};` : ""} form-action 'none'; frame-ancestors 'none'; base-uri 'none'`,
 			);
+		} else if (c.req.path === "/research/oauth/authorize") {
+			// The approval page sets its own policy: its form leads back to the
+			// app that asked, which form-action must name.
+			if (!c.res.headers.get("content-security-policy"))
+				c.header(
+					"content-security-policy",
+					"default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+				);
 		} else if (c.req.path.startsWith("/console")) {
 			// Client console uses server-rendered inline scripts plus same-origin,
 			// integrity-bound AVAL modules and a same-origin decoder worker.

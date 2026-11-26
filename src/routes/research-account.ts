@@ -8,6 +8,8 @@
  *   POST   /credits/checkout      buy credits: { amount } in whole US dollars
  *   POST   /desk-tokens           issue a desk token (shown once)
  *   DELETE /desk-tokens/:id       revoke one
+ *   GET    /connections           apps signed in with OAuth (claude.ai, ChatGPT…)
+ *   DELETE /connections/:id       disconnect one: its tokens stop working
  *
  * A development server without Stripe credits a purchase at once, as the
  * other top-ups do in development.
@@ -17,6 +19,7 @@ import { randomUUID } from "node:crypto";
 import { type Context, Hono } from "hono";
 import type { ResearchCreditStore } from "../research-credits.js";
 import type { ResearchDeskTokenStore } from "../research-desk-tokens.js";
+import type { ResearchOAuthStore } from "../research-oauth.js";
 import type { HonoEnv } from "../types.js";
 import type { User } from "../user-types.js";
 import { errorResponse } from "../utils/error-response.js";
@@ -24,6 +27,8 @@ import { errorResponse } from "../utils/error-response.js";
 export type ResearchAccountRouterDeps = {
 	credits: ResearchCreditStore;
 	tokens: ResearchDeskTokenStore;
+	/** OAuth sign-ins to the hosted Research MCP; absent, there are no connections. */
+	oauth?: Pick<ResearchOAuthStore, "list" | "revoke">;
 	devMode: boolean;
 	baseUrl: string;
 	/** Stripe Checkout for credits; absent, purchases answer 503 outside development. */
@@ -111,6 +116,24 @@ export function createResearchAccountRouter(
 		return revoked
 			? c.json({ revoked: true })
 			: errorResponse(c, 404, "No such desk token");
+	});
+
+	router.get("/connections", async (c) => {
+		const user = account(c);
+		if (user instanceof Response) return user;
+		return c.json({
+			connections: deps.oauth ? await deps.oauth.list(user.id) : [],
+		});
+	});
+
+	router.delete("/connections/:id", async (c) => {
+		const user = account(c);
+		if (user instanceof Response) return user;
+		const revoked =
+			deps.oauth && (await deps.oauth.revoke(user.id, c.req.param("id")));
+		return revoked
+			? c.json({ revoked: true })
+			: errorResponse(c, 404, "No such connection");
 	});
 
 	return router;
