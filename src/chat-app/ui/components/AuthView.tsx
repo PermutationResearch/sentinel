@@ -130,8 +130,18 @@ export function AuthView({
 					Account
 				</div>
 				<h1 className="m-0 text-2xl font-semibold leading-tight tracking-tight">
-					Sign in to chat
+					{config.encrypted
+						? "Your browser checks the hardware before anything is sent"
+						: "Sign in to chat"}
 				</h1>
+				{config.encrypted ? (
+					<p className="m-0 text-muted-foreground">
+						This page verifies the provider's hardware proof itself, then
+						encrypts your prompts to it. Our server relays them without a key to
+						read them.
+						{config.search ? " Web lookups are not encrypted." : ""}
+					</p>
+				) : null}
 				<p className="m-0 text-muted-foreground">{config.offer}</p>
 				{sent ? (
 					<div className="flex flex-col gap-2.5 rounded-md border border-line-strong p-3.5">
