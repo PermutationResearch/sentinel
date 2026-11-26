@@ -404,6 +404,7 @@ import {
 	redisCacheBackendName,
 	redisDel,
 	redisGet,
+	redisIncr,
 	redisIncrByFloat,
 	redisSet,
 	redisSetNx,
@@ -459,6 +460,10 @@ import { createPhalaRelayRouter } from "./routes/chat-relay-phala.js";
 import { createChatSearchRouter } from "./routes/chat-search.js";
 import { createFreeChatRouter } from "./routes/free-chat.js";
 import { createResearchAccountRouter } from "./routes/research-account.js";
+import {
+	createResearchMcpRouter,
+	researchMcpSettingsFromEnv,
+} from "./routes/research-mcp.js";
 import {
 	createResearchModelRouter,
 	researchModelSettingsFromEnv,
@@ -12088,6 +12093,26 @@ app.route(
 		...researchModelSettingsFromEnv(),
 		topUpUrl: `${BASE_URL}/research/v1/credits/checkout`,
 		allowLoopbackHttp: DEV_MODE,
+	}),
+);
+// The hosted Research MCP: a customer's own assistant calls the research tools
+// on a desk token, each call charged from the account's credits.
+const researchMcpSettings = researchMcpSettingsFromEnv();
+app.route(
+	"/research/mcp",
+	createResearchMcpRouter({
+		credits: researchCredits,
+		tokens: researchDeskTokens,
+		upstream: researchMcpSettings.upstream,
+		lookupPriceMicros: researchMcpSettings.lookupPriceMicros,
+		timeoutMs: researchMcpSettings.timeoutMs,
+		maxRequestBytes: 1_048_576,
+		topUpUrl: `${BASE_URL}/research/v1/credits/checkout`,
+		allowCall: async (userId) =>
+			(await redisIncr(
+				`research-mcp:calls:${userId}:${Math.floor(Date.now() / 60_000)}`,
+				60_000,
+			)) <= researchMcpSettings.callsPerMinute,
 	}),
 );
 

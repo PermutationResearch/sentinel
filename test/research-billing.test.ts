@@ -34,12 +34,29 @@ Object.assign(process.env, {
 	RESEARCH_MODEL_ANTHROPIC_API_KEY: "operator-anthropic-key",
 	RESEARCH_MODEL_ANTHROPIC_BASE_URL: "https://provider.test/v1",
 	RESEARCH_PRICE_MARKUP: "1.5",
+	RESEARCH_MCP_UPSTREAM_URL: "https://research-mcp.test/mcp",
+	RESEARCH_MCP_GATEWAY_SECRET: "gateway-secret-not-real-0123456789abcdef",
+	RESEARCH_MCP_LOOKUP_PRICE_MICROS: "50000",
 });
 delete process.env.DATABASE_URL;
 
 const realFetch = globalThis.fetch;
 const providerCalls: Headers[] = [];
+const researchMcpCalls: Headers[] = [];
 globalThis.fetch = async (input, init) => {
+	if (String(input) === "https://research-mcp.test/mcp") {
+		researchMcpCalls.push(new Headers(init?.headers));
+		const message = JSON.parse(String(init?.body));
+		return Response.json({
+			jsonrpc: "2.0",
+			id: message.id,
+			result: {
+				content: [{ type: "text", text: '{"halts":[]}' }],
+				structuredContent: { halts: [] },
+				isError: false,
+			},
+		});
+	}
 	if (!String(input).startsWith("https://provider.test/"))
 		return realFetch(input, init);
 	providerCalls.push(new Headers(init?.headers));
@@ -236,4 +253,61 @@ test("an API credit top-up is also credited once per Checkout Session", async ()
 	await fulfilCheckoutSession(paid, "checkout.session.completed");
 	await fulfilCheckoutSession(paid, "checkout.session.completed");
 	assert.equal((await getUserByKeyAuthoritative(apiKey))?.creditsCents, 2_000);
+});
+
+test("an assistant calls the research tools on a desk token through the real application, and each call is charged", async () => {
+	const { apiKey } = await account("mcp@test.local");
+	await call(
+		"/research/v1/credits/checkout",
+		{ "x-api-key": apiKey },
+		{ amount: 5 },
+	);
+	const deskToken = (
+		await call("/research/v1/desk-tokens", { "x-api-key": apiKey }, {})
+	).body.token as string;
+	const mcp = (body: unknown, method = "POST") =>
+		app.request("http://localhost:8000/research/mcp", {
+			method,
+			headers: {
+				"Content-Type": "application/json",
+				// What MCP clients send: JSON or an event stream.
+				accept: "application/json, text/event-stream",
+				authorization: `Bearer ${deskToken}`,
+			},
+			body: method === "POST" ? JSON.stringify(body) : undefined,
+		});
+	const answer = await mcp({
+		jsonrpc: "2.0",
+		id: 1,
+		method: "tools/call",
+		params: { name: "get_trading_halts", arguments: {} },
+	});
+	assert.equal(answer.status, 200);
+	assert.deepEqual((await answer.json()).result.structuredContent, {
+		halts: [],
+	});
+	assert.equal(
+		researchMcpCalls.at(-1)?.get("authorization"),
+		"Bearer gateway-secret-not-real-0123456789abcdef",
+	);
+	assert.equal(await balance(apiKey), 5_000_000 - 50_000);
+	// A client probing for an event stream sends only text/event-stream.
+	const probe = await app.request("http://localhost:8000/research/mcp", {
+		method: "GET",
+		headers: {
+			accept: "text/event-stream",
+			authorization: `Bearer ${deskToken}`,
+		},
+	});
+	assert.equal(probe.status, 405, "a GET probe gets 405, not 406");
+	assert.equal(
+		(
+			await app.request("http://localhost:8000/research/mcp", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: "{}",
+			})
+		).status,
+		401,
+	);
 });
