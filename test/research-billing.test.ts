@@ -45,8 +45,14 @@ const providerCalls: Headers[] = [];
 const researchMcpCalls: Headers[] = [];
 globalThis.fetch = async (input, init) => {
 	if (String(input) === "https://research-mcp.test/mcp") {
-		researchMcpCalls.push(new Headers(init?.headers));
 		const message = JSON.parse(String(init?.body));
+		if (message.method === "research/tool_classes")
+			return Response.json({
+				jsonrpc: "2.0",
+				id: message.id,
+				result: { classes: { get_trading_halts: "lookup" } },
+			});
+		researchMcpCalls.push(new Headers(init?.headers));
 		return Response.json({
 			jsonrpc: "2.0",
 			id: message.id,
