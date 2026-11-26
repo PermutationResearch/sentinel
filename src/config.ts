@@ -426,8 +426,7 @@ export const BRAVE_SEARCH_ENDPOINT =
 export const TURNSTILE_SITE_KEY =
 	process.env.TURNSTILE_SITE_KEY?.trim() || undefined;
 /** The name shown on the chat page. */
-export const CHAT_APP_NAME =
-	process.env.CHAT_APP_NAME?.trim() || "Private Chat";
+export const CHAT_APP_NAME = process.env.CHAT_APP_NAME?.trim() || "Sealed";
 /** Prompts per account in each window. */
 export const FREE_CHAT_PROMPTS = Number(process.env.FREE_CHAT_PROMPTS ?? 10);
 /** Window length; it opens with the account's first prompt. */

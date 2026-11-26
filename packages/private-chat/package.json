@@ -1,7 +1,7 @@
 {
   "name": "@sentinel/private-chat",
   "version": "0.1.0-developer-preview",
-  "description": "Use Private Chat's confidential model from Claude Code, Codex and your own code. The hardware check and the encryption run on your machine.",
+  "description": "Use Sealed's confidential model from Claude Code, Codex and your own code. The hardware check and the encryption run on your machine.",
   "type": "module",
   "bin": {
     "private-chat": "bin/private-chat.mjs"

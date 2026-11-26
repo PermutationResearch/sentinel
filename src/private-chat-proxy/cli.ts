@@ -16,14 +16,14 @@ import { createProxyServer } from "./server.js";
 import { type HelperSettings, helperSettings } from "./settings.js";
 import { VERSION } from "./version.js";
 
-export const USAGE = `private-chat ${VERSION}: Private Chat's confidential model from your own machine.
+export const USAGE = `private-chat ${VERSION}: Sealed's confidential model from your own machine.
 
   private-chat mcp     MCP server (stdio) with the ask_privately tool, for Claude Code, Codex and other MCP clients
   private-chat proxy   local OpenAI-compatible API (/v1/chat/completions) and Claude Code endpoint on 127.0.0.1
   private-chat check   check the gateway's hardware once and print what was proved
 
 Settings (environment):
-  PRIVATE_CHAT_URL      your Private Chat server, https
+  PRIVATE_CHAT_URL      your Sealed server, https
   PRIVATE_CHAT_API_KEY  your API key; it never leaves this process
   PRIVATE_CHAT_ROOT     mcp: the only folder files may be read from (default: the current folder)
   PRIVATE_CHAT_PORT     proxy: local port (default 8788)
@@ -76,8 +76,8 @@ Claude Code with this model:
 
 What stays private: messages, tool results and replies are sealed to the
 verified hardware. What does not: the names and arguments of tool calls travel
-readable to the Private Chat server and Phala's gateway. Images are refused.
-Every request counts against your Private Chat allowance.`);
+readable to the Sealed server and Phala's gateway. Images are refused.
+Every request counts against your Sealed allowance.`);
 		},
 	);
 	return null; // keeps serving until stopped

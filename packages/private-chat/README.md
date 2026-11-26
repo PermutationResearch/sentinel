@@ -1,10 +1,10 @@
 # @sentinel/private-chat
 
-Use Private Chat's confidential model from Claude Code, Codex and your own code. Before anything is sent, this command
+Use Sealed's confidential model from Claude Code, Codex and your own code. Before anything is sent, this command
 checks on your machine that the model runs in verified Intel TDX hardware with an approved release, and encrypts your
 text to that hardware.
 
-Developer preview. Needs Node 20.18.1 or later, a Private Chat account and its API key.
+Developer preview. Needs Node 20.18.1 or later, a Sealed account and its API key.
 
 ```bash
 npx @sentinel/private-chat check
@@ -50,7 +50,7 @@ start Claude Code with.
 
 What it seals and what it does not:
 - Messages, tool results and replies are sealed.
-- Tool-call names and arguments are not: they travel readable to the Private Chat server and Phala's gateway, because
+- Tool-call names and arguments are not: they travel readable to the Sealed server and Phala's gateway, because
   Phala's encryption (E2EE v2) has no sealed form for them.
 - Images are refused.
 
@@ -58,10 +58,10 @@ What it seals and what it does not:
 
 | Variable | Used by | Meaning |
 |---|---|---|
-| `PRIVATE_CHAT_URL` | all | Your Private Chat server (https) |
+| `PRIVATE_CHAT_URL` | all | Your Sealed server (https) |
 | `PRIVATE_CHAT_API_KEY` | all | Your API key; it never leaves this process |
 | `PRIVATE_CHAT_ROOT` | `mcp` | The only folder files may be read from (default: the current folder) |
 | `PRIVATE_CHAT_PORT` | `proxy` | Local port (default 8788) |
 | `PRIVATE_CHAT_MODEL` | all | The model your server serves (default: Phala's DeepSeek V4.1 Flash) |
 
-Every request counts against your Private Chat allowance.
+Every request counts against your Sealed allowance.

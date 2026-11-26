@@ -279,7 +279,7 @@ const post: BlogPost = {
 	slug: "a-post",
 	title: "A <post> & more",
 	date: "2026-11-21",
-	author: "Private Chat",
+	author: "Sealed",
 	summary: "Short.",
 	markdown: "## Section\n\nText with **bold**.",
 };
@@ -334,8 +334,8 @@ test("blocks render: headings, lists, quotes and code", () => {
 
 test("blog pages load their own stylesheet and nothing inline", () => {
 	for (const html of [
-		blogIndexHtml([post], "Private Chat"),
-		blogPostHtml(post, "Private Chat"),
+		blogIndexHtml([post], "Sealed"),
+		blogPostHtml(post, "Sealed"),
 	]) {
 		assert.ok(html.includes('<link rel="stylesheet" href="/chat/blog.css">'));
 		assert.ok(

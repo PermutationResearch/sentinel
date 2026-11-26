@@ -15,7 +15,7 @@ export type ChatConfig = {
 export function readConfig(root: HTMLElement): ChatConfig {
 	const data = root.dataset;
 	return {
-		name: data.name ?? "Private Chat",
+		name: data.name ?? "Sealed",
 		offer: data.offer ?? "",
 		encrypted: data.encrypted === "true",
 		model: data.model ?? "",

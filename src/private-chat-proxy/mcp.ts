@@ -29,7 +29,7 @@ export const ASK_PRIVATELY = {
 	name: "ask_privately",
 	title: "Ask privately over local files",
 	description:
-		"Ask a question about local files without showing their contents to you or your model provider. This tool reads the named files on this machine and sends them encrypted to a confidential model running in verified hardware (Private Chat); you receive only its answer. Use it when the person wants files kept private (contracts, finances, health records, credentials-adjacent config, private notes) or asks for 'private' or 'confidential' analysis. Paths are relative to the person's chosen folder. Text files only.",
+		"Ask a question about local files without showing their contents to you or your model provider. This tool reads the named files on this machine and sends them encrypted to a confidential model running in verified hardware (Sealed); you receive only its answer. Use it when the person wants files kept private (contracts, finances, health records, credentials-adjacent config, private notes) or asks for 'private' or 'confidential' analysis. Paths are relative to the person's chosen folder. Text files only.",
 	inputSchema: {
 		type: "object",
 		properties: {
@@ -167,7 +167,7 @@ export function createMcpHandler(options: McpOptions) {
 		const sent = files.length
 			? `Sent encrypted: ${files.map((f) => `${f.name} (${kb(f.bytes)})`).join(", ")}; their contents were not shown to you.`
 			: "No files were sent.";
-		return `${answer.trim()}\n\n---\nAnswered by Private Chat's confidential model${hardware ? ` (${hardware}, verified on this machine)` : ""}. ${sent}`;
+		return `${answer.trim()}\n\n---\nAnswered by Sealed's confidential model${hardware ? ` (${hardware}, verified on this machine)` : ""}. ${sent}`;
 	}
 
 	/** Handles one JSON-RPC message; returns the reply, or null for a notification. */

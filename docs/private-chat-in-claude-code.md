@@ -1,4 +1,4 @@
-# Private Chat from Claude Code, Codex and your own code
+# Sealed from Claude Code, Codex and your own code
 
 Status, 2026-11-21: **built, packaged as `@sentinel/private-chat` (not published), tested against a stand-in gateway;
 the hardware check has run live, including from the packed package.** No real chat has gone through Phala yet, because
@@ -13,7 +13,7 @@ repository's `npm run private-chat:mcp` and `npm run private-chat:proxy` run the
 There are three ways in. All three share one road to the confidential model
 (`src/private-chat-proxy/relay-client.ts`). On the person's machine it:
 - checks Phala's hardware, with the same five checks the chat page runs (`src/chat-app/phala-connect.ts`);
-- seals each request to the verified key (E2EE v2) and sends it through the Private Chat relay with the person's API
+- seals each request to the verified key (E2EE v2) and sends it through the Sealed relay with the person's API
   key;
 - opens the reply.
 
@@ -26,7 +26,7 @@ The hardware check is redone every 10 minutes, and once when the gateway refuses
 | **Claude Code's model** | `npm run private-chat:proxy` | Claude Code with `ANTHROPIC_BASE_URL` (`/v1/messages`) | Messages, file contents, tool results, replies; not tool-call names or arguments |
 
 Settings for both commands (`src/private-chat-proxy/settings.ts`):
-- `PRIVATE_CHAT_URL`: the Private Chat server, https only (http only for localhost).
+- `PRIVATE_CHAT_URL`: the Sealed server, https only (http only for localhost).
 - `PRIVATE_CHAT_API_KEY`: the person's key. It never leaves the helper.
 - `PRIVATE_CHAT_MODEL`: optional.
 
@@ -135,7 +135,7 @@ final item event, and `response.completed` must carry an id.
    - the `@sentinel` npm scope, or another name;
    - a license (it says `UNLICENSED`, like `@sentinel/veilstream-browser`; people cannot legally run an UNLICENSED
      package from npm);
-   - the public Private Chat URL users will put in `PRIVATE_CHAT_URL`.
+   - the public Sealed URL users will put in `PRIVATE_CHAT_URL`.
 
    Packed and tried locally on 2026-11-21:
    - `npm pack`: 14.9 kB, 3 files.
