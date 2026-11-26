@@ -398,17 +398,141 @@ test("structured-pii: place names are not read into ordinary words or longer nam
 });
 
 test("structured-pii: a town inside a street address stays part of the address", () => {
-	const text = "Adresse : 1234, rue Sainte-Catherine Ouest, Montréal (Québec) H3B 1A7";
+	const text =
+		"Adresse : 1234, rue Sainte-Catherine Ouest, Montréal (Québec) H3B 1A7";
 	assertNoLabel(text, "LOCATION");
 	assert.ok(
-		found(text).some((span) => span.startsWith("ADDRESS:") && span.includes("Montréal")),
+		found(text).some(
+			(span) => span.startsWith("ADDRESS:") && span.includes("Montréal"),
+		),
 		`expected one ADDRESS span through the town, got ${JSON.stringify(found(text))}`,
 	);
+});
+
+test("structured-pii: built-in organisation names", () => {
+	assertFinds(
+		"Votre facture TELUS Mobilité est prête. Hydro-Québec a coupé le courant.",
+		["ORG:TELUS Mobilité", "ORG:Hydro-Québec"],
+	);
+	assertFinds(
+		"Virement reçu de la Banque Nationale et de la Caisse Desjardins.",
+		["ORG:Banque Nationale", "ORG:Caisse Desjardins"],
+	);
+	assertFinds("Your Videotron and Revenu Quebec notices arrived.", [
+		"ORG:Videotron",
+		"ORG:Revenu Quebec",
+	]);
+});
+
+test("structured-pii: product names and lower-case words are not listed organisations", () => {
+	for (const text of [
+		"Exportez le rapport depuis QuickBooks et payez par Interac.",
+		"La cloche (bell) sonne; le maxi format est en rupture.",
+		"Ouvrez Instagram ou Google pour voir la publication.",
+	]) {
+		assertNoLabel(text, "ORG");
+	}
+});
+
+test("structured-pii: an organisation named after a cue word", () => {
+	assertFinds("Nous vous contactons de la part de Toitures Boréal.", [
+		"ORG:Toitures Boréal",
+	]);
+	assertFinds(
+		"Un paiement à Climatisation Nordique nécessite votre approbation.",
+		["ORG:Climatisation Nordique"],
+	);
+	assertFinds("Relevé de compte de Lavage Haute-Ville", [
+		"ORG:Lavage Haute-Ville",
+	]);
+	assertFinds("Mme Roy, présidente d’Électro Rapide, vous écrit.", [
+		"ORG:Électro Rapide",
+	]);
+	assertFinds("I am writing on behalf of Granite Ridge Builders.", [
+		"ORG:Granite Ridge Builders",
+	]);
+	// "chez" inside a surname is no cue.
+	assertNoLabel("Carlos Sanchez Martin a appelé.", "ORG");
+});
+
+test("structured-pii: the vendor printed under an invoice number", () => {
+	assertFinds(
+		"DÉTAILS\r\nINVOICE Nº 1234\r\nDéneigement Alpin\r\n\r\nÉCHÉANCE 16/04/2026",
+		["ORG:Déneigement Alpin"],
+	);
+	assertFinds(
+		"FACTURE AB0012345\r\nPLOMBERIE RAPIDE LAVAL (PRL)\r\n\r\nDUE 13/03/2026",
+		["ORG:PLOMBERIE RAPIDE LAVAL (PRL)"],
+	);
+	assertNoLabel("Facture 2024\r\nBonjour Marie,", "ORG");
+});
+
+test("structured-pii: a Québec business name led or ended by its trade", () => {
+	assertFinds(
+		"Gestion Boréal a envoyé la soumission de Plomberie Rapide Laval.",
+		["ORG:Gestion Boréal", "ORG:Plomberie Rapide Laval"],
+	);
+	assertFinds(
+		"Le relevé de Tremblay Immobilier et de Nordik Gestion est joint.",
+		["ORG:Tremblay Immobilier", "ORG:Nordik Gestion"],
+	);
+	for (const text of [
+		"This Construction Contract outlines the Product Design work.",
+		"Our Quality Assurance Plan follows.",
+		"Votre Courtier Immobilier vous rappellera.",
+	]) {
+		assertNoLabel(text, "ORG");
+	}
+});
+
+test("structured-pii: names after a title, a mention, an initial or a sign-off", () => {
+	assertFinds("Hier, M. Gagnon a appelé et Mme Roy aussi.", [
+		"PERSON:Gagnon",
+		"PERSON:Roy",
+	]);
+	assertFinds("@Marie Tremblay, peux-tu confirmer?", ["PERSON:Marie Tremblay"]);
+	assertFinds("Présents : P. Lavoie, F. Pouliot-Gagnon", [
+		"PERSON:P. Lavoie",
+		"PERSON:F. Pouliot-Gagnon",
+	]);
+	assertFinds("Merci de votre aide.\n\nBonne journée,\nSophie Lambert\n", [
+		"PERSON:Sophie Lambert",
+	]);
+	for (const text of [
+		"await this.getFromCache(W.Root);",
+		"Situé au 45.5 N, 73.6 W. Then turn left.",
+		"Plan :\nI. Résumé\nII. Budget",
+		"Code ID-619-B. Production starts Monday.",
+		"Thanks for reading.\n\nBest,\nYour Fitness Coach\n",
+		"Merci!\n\nCordialement,\nL'équipe Nordik\n",
+		"Follow us: @AthleticaUSA",
+	]) {
+		assertNoLabel(text, "PERSON");
+	}
+});
+
+test("structured-pii: masked account numbers and client numbers", () => {
+	assertFinds("Votre paiement par la carte ******829 est confirmé.", [
+		"ACCOUNT_NUMBER:******829",
+	]);
+	assertFinds("Compte XXXX-1234 débité.", ["ACCOUNT_NUMBER:XXXX-1234"]);
+	assertFinds("Numéro de client : 11XXXX878", ["ACCOUNT_NUMBER:11XXXX878"]);
+	assertFinds("Customer number: 4471029", ["ACCOUNT_NUMBER:4471029"]);
+	for (const text of [
+		"Mot de passe : ********",
+		"Cliente depuis 2019.",
+		"xxxx 12",
+	]) {
+		assertNoLabel(text, "ACCOUNT_NUMBER");
+	}
 });
 
 test("structured-pii: many capitalised words stay fast", () => {
 	const started = performance.now();
 	detector.detect("Montréal Saint Jean Rue Avenue ".repeat(20_000));
 	const elapsed = performance.now() - started;
-	assert.ok(elapsed < 1500, `100k capitalised words took ${elapsed.toFixed(0)} ms`);
+	assert.ok(
+		elapsed < 1500,
+		`100k capitalised words took ${elapsed.toFixed(0)} ms`,
+	);
 });
