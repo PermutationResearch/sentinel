@@ -317,6 +317,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS rep_users_verify_token_idx ON rep_users(email_
 CREATE UNIQUE INDEX IF NOT EXISTS rep_users_api_key_hash_idx ON rep_users(api_key_hash) WHERE api_key_hash IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS rep_users_id_idx ON rep_users(id);
 
+-- Stripe Checkout Sessions already credited, so a notice delivered twice
+-- credits once (written in the same transaction as the credit).
+CREATE TABLE IF NOT EXISTS rep_stripe_fulfilments (
+  checkout_session_id TEXT PRIMARY KEY,
+  api_key_hash        TEXT NOT NULL,
+  fulfilled_at        TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS rep_auth_sessions (
   session_id          UUID PRIMARY KEY,
   token_hash          TEXT NOT NULL UNIQUE,

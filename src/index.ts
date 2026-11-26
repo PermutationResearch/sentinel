@@ -84,8 +84,10 @@ import {
 } from "./bandit-store.js";
 import { checkBehavioralAnomaly } from "./behavioral-anomaly.js";
 import {
+	type CheckoutFulfilmentHooks,
 	createBillingPortalSession,
 	createCreditTopupCheckout,
+	createResearchCreditCheckout,
 	createSubscriptionCheckout,
 	deleteStripeCustomer,
 	handleWebhook,
@@ -435,6 +437,18 @@ import {
 	getSummaryOffchain,
 	writeFeedbackOffchain,
 } from "./reputation-store.js";
+import {
+	memoryResearchCreditStore,
+	pgResearchCreditStore,
+	prepareResearchCreditTables,
+	type ResearchCreditStore,
+} from "./research-credits.js";
+import {
+	memoryResearchDeskTokenStore,
+	pgResearchDeskTokenStore,
+	prepareResearchDeskTokenTable,
+	type ResearchDeskTokenStore,
+} from "./research-desk-tokens.js";
 import { adminRouter } from "./routes/admin.js";
 import { createChatAccountRouter } from "./routes/chat-account.js";
 import { createChatBillingRouter } from "./routes/chat-billing.js";
@@ -444,6 +458,11 @@ import { createChatRelayRouter } from "./routes/chat-relay.js";
 import { createPhalaRelayRouter } from "./routes/chat-relay-phala.js";
 import { createChatSearchRouter } from "./routes/chat-search.js";
 import { createFreeChatRouter } from "./routes/free-chat.js";
+import { createResearchAccountRouter } from "./routes/research-account.js";
+import {
+	createResearchModelRouter,
+	researchModelSettingsFromEnv,
+} from "./routes/research-model.js";
 import { runtimeCacheGet, runtimeCacheSet } from "./runtime-cache.js";
 import { buildSecurityManifest } from "./security-manifest.js";
 import {
@@ -3001,6 +3020,7 @@ app.post("/billing/webhook", async (c) => {
 			await handleWebhook(
 				await c.req.text(),
 				c.req.header("stripe-signature") ?? "",
+				checkoutFulfilmentHooks,
 			),
 		);
 	} catch (e: unknown) {
@@ -12005,12 +12025,82 @@ app.route(
 	}),
 );
 
+// Research Chat: prepaid credits, desk tokens and the model proxy. With a
+// database the ledger and tokens live in PostgreSQL, set up at start-up; a
+// development server without one keeps them in memory.
+let researchCreditBackend: ResearchCreditStore | null =
+	process.env.DATABASE_URL?.trim() ? null : memoryResearchCreditStore();
+let researchDeskTokenBackend: ResearchDeskTokenStore | null =
+	process.env.DATABASE_URL?.trim() ? null : memoryResearchDeskTokenStore();
+const researchCreditsReady = (): ResearchCreditStore => {
+	if (!researchCreditBackend)
+		throw new Error("Research Chat credits are not ready yet");
+	return researchCreditBackend;
+};
+const researchTokensReady = (): ResearchDeskTokenStore => {
+	if (!researchDeskTokenBackend)
+		throw new Error("Research Chat desk tokens are not ready yet");
+	return researchDeskTokenBackend;
+};
+const researchCredits: ResearchCreditStore = {
+	balance: (userId) => researchCreditsReady().balance(userId),
+	purchase: (userId, amount, ref, detail) =>
+		researchCreditsReady().purchase(userId, amount, ref, detail),
+	hold: (userId, amount) => researchCreditsReady().hold(userId, amount),
+	settle: (userId, holdId, charge, detail) =>
+		researchCreditsReady().settle(userId, holdId, charge, detail),
+	release: (userId, holdId) => researchCreditsReady().release(userId, holdId),
+	history: (userId, limit) => researchCreditsReady().history(userId, limit),
+};
+const researchDeskTokens: ResearchDeskTokenStore = {
+	issue: (userId) => researchTokensReady().issue(userId),
+	resolve: (token) => researchTokensReady().resolve(token),
+	revoke: (userId, id) => researchTokensReady().revoke(userId, id),
+	revokeAllForUser: (userId) => researchTokensReady().revokeAllForUser(userId),
+};
+/** What the Stripe webhook does with a paid Checkout Session beyond the user record. */
+const checkoutFulfilmentHooks: CheckoutFulfilmentHooks = {
+	// 1 cent is 10,000 micro-dollars; the Checkout Session id keys the
+	// purchase, so a repeated notice credits once.
+	researchTopup: (userId, usdCents, checkoutSessionId) =>
+		researchCredits.purchase(userId, usdCents * 10_000, checkoutSessionId, {
+			stripeCheckoutSession: checkoutSessionId,
+		}),
+};
+app.use("/research/v1/*", chatAccount);
+app.route(
+	"/research/v1",
+	createResearchAccountRouter({
+		credits: researchCredits,
+		tokens: researchDeskTokens,
+		devMode: DEV_MODE,
+		baseUrl: BASE_URL,
+		createCheckout: (user, usdAmount, successUrl, cancelUrl) =>
+			createResearchCreditCheckout(user, usdAmount, successUrl, cancelUrl),
+	}),
+);
+// The proxy checks its own desk tokens: a desk never holds an account key.
+app.route(
+	"/research/model",
+	createResearchModelRouter({
+		credits: researchCredits,
+		tokens: researchDeskTokens,
+		...researchModelSettingsFromEnv(),
+		topUpUrl: `${BASE_URL}/research/v1/credits/checkout`,
+		allowLoopbackHttp: DEV_MODE,
+	}),
+);
+
 // Deleting the account: passkeys, then the account with its Stripe customer,
-// then this browser's cookie.
-const deleteAccountRecord = (userId: string) =>
-	deleteUserAuthoritative(userId, {
+// then this browser's cookie. Its desk tokens stop working once it is gone;
+// its credit ledger is a payment record and is kept.
+const deleteAccountRecord = async (userId: string) => {
+	const result = await deleteUserAuthoritative(userId, {
 		deleteBillingCustomer: deleteStripeCustomer,
 	});
+	if (result.deleted) await researchDeskTokens.revokeAllForUser(userId);
+	return result;
+};
 /** The whole deletion, as the retention jobs run it for unconfirmed accounts. */
 async function deleteChatAccount(userId: string): Promise<boolean> {
 	await chatPasskeys.removeAllForUser(userId);
@@ -12083,7 +12173,7 @@ app.route(
 
 // ─── Start ────────────────────────────────────────────────────────────────────
 
-export { app };
+export { app, checkoutFulfilmentHooks };
 
 const isMainModule =
 	process.argv[1] != null && fileURLToPath(import.meta.url) === process.argv[1];
@@ -12120,6 +12210,10 @@ if (isMainModule) {
 		if (pool) {
 			await preparePasskeyTable(pool);
 			chatPasskeyBackend = pgPasskeyStore(pool);
+			await prepareResearchCreditTables(pool);
+			researchCreditBackend = pgResearchCreditStore(pool);
+			await prepareResearchDeskTokenTable(pool);
+			researchDeskTokenBackend = pgResearchDeskTokenStore(pool);
 			if (OUTBOX_LOCAL_ARCHIVE) {
 				await preparePrivateOutboxArchive(pool);
 				startUserOutboxDispatcher(pool, privateOutboxPublisher(pool, "user"));
