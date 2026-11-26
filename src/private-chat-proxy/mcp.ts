@@ -23,7 +23,7 @@ import type { RelayClient } from "./relay-client.js";
 import { VERSION } from "./version.js";
 
 const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
-const SERVER_INFO = { name: "private-chat", version: VERSION };
+const SERVER_INFO = { name: "sealed", version: VERSION };
 
 export const ASK_PRIVATELY = {
 	name: "ask_privately",

@@ -199,9 +199,7 @@ export function createProxyServer(options: ProxyOptions): Server {
 			if (req.method === "GET" && url.pathname === "/v1/models") {
 				sendJson(res, 200, {
 					object: "list",
-					data: [
-						{ id: options.model, object: "model", owned_by: "private-chat" },
-					],
+					data: [{ id: options.model, object: "model", owned_by: "sealed" }],
 				});
 				return;
 			}

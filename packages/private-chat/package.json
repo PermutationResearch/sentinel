@@ -1,10 +1,10 @@
 {
-  "name": "@sentinel/private-chat",
+  "name": "@sentinel/sealed",
   "version": "0.1.0-developer-preview",
   "description": "Use Sealed's confidential model from Claude Code, Codex and your own code. The hardware check and the encryption run on your machine.",
   "type": "module",
   "bin": {
-    "private-chat": "bin/private-chat.mjs"
+    "sealed": "bin/sealed.mjs"
   },
   "files": [
     "bin",
@@ -21,7 +21,7 @@
     "tag": "developer-preview"
   },
   "keywords": [
-    "private-chat",
+    "sealed",
     "confidential-computing",
     "mcp",
     "claude-code",
