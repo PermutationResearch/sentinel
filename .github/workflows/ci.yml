@@ -1,0 +1,40 @@
+name: ci
+
+# One job: the type-check, lint and format gates in `npm run check` and the
+# test runner share the same `npm ci` install, so a pull request pays for one
+# install and one runner. A new push to the same PR cancels the running one.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NODE_OPTIONS: --max-old-space-size=4096
+  # src/config.ts exits at import time unless six production secrets are set
+  # (TRUST_RECEIPT_PRIVATE_KEY_PEM, RESEND_API_KEY, PROBE_VERIFICATION_SECRET,
+  # VEILSTREAM_SESSION_SECRET, …). DEV_MODE is what .env.example prescribes for
+  # local work and what src/trust-receipts.ts names as the alternative to those
+  # keys, so the suite imports the app the way the repository already expects.
+  DEV_MODE: "true"
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      # typecheck + eslint + biome format:check
+      - run: npm run check
+      - run: npm test
