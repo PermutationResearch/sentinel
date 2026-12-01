@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { assertPostgresRuntimeRoleSafe, getPgPool } from "../src/pg-storage.js";
+import { receiptV1Hash } from "../src/receipt-v1.js";
 import {
 	getReceiptById,
 	issueSignedReceipt,
+	listReceiptChain,
 	listReceiptsForTenants,
 	verifySignedReceipt,
 } from "../src/trust-receipts.js";
@@ -102,6 +104,28 @@ try {
 		]),
 		/append-only/,
 	);
+	const chainA = await listReceiptChain(tenantA);
+	assert.deepEqual(
+		chainA.map((r) => [r.seq, r.id]),
+		[
+			[1, `sentinel:${receiptA1.payload.receipt_id}`],
+			[2, `sentinel:${receiptA2.payload.receipt_id}`],
+		],
+	);
+	assert.equal(chainA[0].prev, null);
+	assert.equal(chainA[1].prev, chainA[0].hash);
+	for (const r of chainA) assert.equal(r.hash, receiptV1Hash(r));
+	const chainB = await listReceiptChain(tenantB);
+	assert.deepEqual(
+		chainB.map((r) => [r.seq, r.prev]),
+		[[1, null]],
+	);
+	await assert.rejects(
+		pool.query("UPDATE rep_receipt_chain SET hash='x' WHERE tenant_id=$1", [
+			tenantA,
+		]),
+		/append-only/,
+	);
 	const stored = await getReceiptById(receiptA1.payload.receipt_id, tenantA);
 	assert.ok(stored);
 	assert.equal(verifySignedReceipt(stored), true);
@@ -116,6 +140,7 @@ try {
 			crossTenantReadDenied: true,
 			appendOnlyMutationDenied: true,
 			signaturesVerified: 3,
+			receiptV1ChainsVerified: 2,
 		}),
 	);
 } finally {
