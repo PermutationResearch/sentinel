@@ -42,7 +42,10 @@ export class Policy {
 			["DATE", new DateShiftOperator()],
 			["CREDIT_CARD", new CreditCardOperator()],
 			["SSN", new RedactOperator("SSN")],
+			["SIN", new RedactOperator("SIN")],
 			["ACCOUNT_NUMBER", new AccountNumberOperator()],
+			["ADDRESS", new RedactOperator("ADDRESS")],
+			["POSTAL_CODE", new RedactOperator("POSTAL_CODE")],
 			["LOCATION", new RedactOperator("LOCATION")],
 			["ORG", new RedactOperator("ORG")],
 		];
@@ -59,7 +62,10 @@ export class Policy {
 			"DATE",
 			"CREDIT_CARD",
 			"SSN",
+			"SIN",
 			"ACCOUNT_NUMBER",
+			"ADDRESS",
+			"POSTAL_CODE",
 		];
 		const m: LabelMap = new Map(labels.map((l) => [l, new RedactOperator(l)]));
 		return new Policy(m);
