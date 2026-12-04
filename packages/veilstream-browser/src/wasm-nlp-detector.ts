@@ -21,9 +21,17 @@ export interface WasmNlpModelManifest {
 		labelsUrl?: string;
 	};
 	thresholds?: Partial<Record<PiiCategory, number>>;
+	/**
+	 * Lowers the "outside" (not personal data) logit by this much before each word's label is
+	 * chosen, so borderline words are redacted: more recall for more redaction. 0 (default) is
+	 * plain argmax.
+	 */
+	outsideLogitBias?: number;
 	tokenizer?: {
 		lowercase?: boolean;
 		maxLength?: number;
+		/** Word pieces shared by neighbouring windows when text is longer than maxLength (default 32). */
+		windowOverlap?: number;
 	};
 	description?: string;
 }
@@ -192,6 +200,15 @@ export function validateWasmNlpManifest(
 	}
 	if (manifest.labels.length === 0) {
 		throw new Error("Model manifest must declare at least one label");
+	}
+	if (
+		manifest.outsideLogitBias !== undefined &&
+		(typeof manifest.outsideLogitBias !== "number" ||
+			!Number.isFinite(manifest.outsideLogitBias) ||
+			manifest.outsideLogitBias < 0 ||
+			manifest.outsideLogitBias > 10)
+	) {
+		throw new Error("Model manifest outsideLogitBias must be between 0 and 10");
 	}
 	if (manifest.thresholds) {
 		for (const [label, threshold] of Object.entries(manifest.thresholds)) {

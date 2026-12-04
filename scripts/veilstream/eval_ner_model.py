@@ -206,29 +206,64 @@ def finalize_active(active: Optional[Entity]) -> Optional[Entity]:
     return active
 
 
-def decode_entities(
-    text: str,
+def token_predictions(
     encoded: Any,
     logits: np.ndarray,
     id2label: Dict[int, str],
-    thresholds: Dict[str, float],
-) -> List[Entity]:
+) -> List[Dict[str, Any]]:
+    """Best label and its probability for each real token, with the token's word id when known."""
     token_logits = np.asarray(logits)
     if token_logits.ndim == 3:
         token_logits = token_logits[0]
-
     offsets = encoded["offset_mapping"][0].tolist()
-    entities: List[Entity] = []
-    active: Optional[Entity] = None
+    word_ids = encoded.word_ids(0) if callable(getattr(encoded, "word_ids", None)) else None
 
+    predictions: List[Dict[str, Any]] = []
     for token_index, (start, end) in enumerate(offsets[: len(token_logits)]):
         if start == end:
             continue
-
         probs = softmax(token_logits[token_index])
         best = int(np.argmax(probs))
-        confidence = float(probs[best])
-        bio_label = model_label_to_canonical(id2label.get(best, "O"))
+        predictions.append(
+            {
+                "start": int(start),
+                "end": int(end),
+                "bioLabel": model_label_to_canonical(id2label.get(best, "O")),
+                "confidence": float(probs[best]),
+                "wordId": word_ids[token_index] if word_ids is not None else None,
+            }
+        )
+    return predictions
+
+
+def word_level_predictions(predictions: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Decode whole words: a word takes its first word piece's label and confidence and spans all its pieces.
+
+    Without word ids (wordId None) every token stays its own unit. The browser adapter
+    (model-artifacts/ort-token-classification-adapter.js) decodes the same way.
+    """
+    words: List[Dict[str, Any]] = []
+    for prediction in predictions:
+        word_id = prediction.get("wordId")
+        if word_id is not None and words and words[-1].get("wordId") == word_id:
+            words[-1]["end"] = prediction["end"]
+            continue
+        words.append(dict(prediction))
+    return words
+
+
+def decode_predictions(
+    text: str,
+    predictions: Iterable[Dict[str, Any]],
+    thresholds: Dict[str, float],
+) -> List[Entity]:
+    entities: List[Entity] = []
+    active: Optional[Entity] = None
+
+    for prediction in predictions:
+        start, end = int(prediction["start"]), int(prediction["end"])
+        confidence = float(prediction["confidence"])
+        bio_label = str(prediction["bioLabel"])
 
         if bio_label == "O":
             finalized = finalize_active(active)
@@ -268,9 +303,118 @@ def decode_entities(
 
     return [
         entity
-        for entity in entities
-        if is_meaningful_semantic_entity(entity)
+        for entity in (trim_entity_edges(text, entity) for entity in entities)
+        if entity is not None and is_meaningful_semantic_entity(entity)
     ]
+
+
+POSSESSIVE_SUFFIX = re.compile(r"(?:['’][sS]|['’])$")
+
+
+def trim_entity_edges(text: str, entity: Entity) -> Optional[Entity]:
+    """Drop a trailing possessive ('s, ’s or a bare apostrophe) and non-alphanumeric edges.
+
+    The model often carries an entity over "'s" ("Lumina Credit's"); reference spans stop at
+    the name. The browser adapter's decodeSpans trims the same way.
+    """
+    start, end = int(entity["start"]), int(entity["end"])
+    suffix = POSSESSIVE_SUFFIX.search(text[start:end])
+    if suffix:
+        end = start + suffix.start()
+    while start < end and not text[start].isalnum():
+        start += 1
+    while end > start and not text[end - 1].isalnum():
+        end -= 1
+    if end <= start:
+        return None
+    return {**entity, "start": start, "end": end, "text": text[start:end]}
+
+
+def decode_entities(
+    text: str,
+    encoded: Any,
+    logits: np.ndarray,
+    id2label: Dict[int, str],
+    thresholds: Dict[str, float],
+) -> List[Entity]:
+    return decode_predictions(
+        text,
+        word_level_predictions(token_predictions(encoded, logits, id2label)),
+        thresholds,
+    )
+
+
+WINDOW_OVERLAP = 32
+
+
+def window_starts(count: int, width: int, overlap: int) -> List[int]:
+    """Start piece of each window of `width` word pieces over `count` pieces."""
+    if count <= width:
+        return [0]
+    stride = max(1, width - overlap)
+    return list(range(0, count - width, stride)) + [count - width]
+
+
+def best_window(index: int, starts: List[int], width: int, count: int) -> int:
+    """The window where piece `index` is farthest from a cut edge.
+
+    The text's own ends are not cuts; ties go to the earlier window.
+    """
+    best, best_distance = 0, -1
+    for k, start in enumerate(starts):
+        if not start <= index < start + width:
+            continue
+        left = index - start if start > 0 else count
+        right = start + width - 1 - index if start + width < count else count
+        distance = min(left, right)
+        if distance > best_distance:
+            best, best_distance = k, distance
+    return best
+
+
+def merge_window_logits(windows: List[np.ndarray], starts: List[int], width: int, count: int) -> np.ndarray:
+    """Logits for [CLS] + all `count` pieces + [SEP]; the special-token rows stay zero.
+
+    windows[k] holds (tokens, labels) logits for [CLS] + the pieces from starts[k] + [SEP].
+    """
+    merged = np.zeros((count + 2, windows[0].shape[-1]), dtype=windows[0].dtype)
+    for index in range(count):
+        k = best_window(index, starts, width, count)
+        merged[index + 1] = windows[k][index - starts[k] + 1]
+    return merged
+
+
+def model_logits(
+    session: Any,
+    input_names: Iterable[str],
+    tokenizer: Any,
+    text: str,
+    max_length: int,
+    overlap: int = WINDOW_OVERLAP,
+) -> Tuple[Any, np.ndarray]:
+    """Encode all of text; return (encoding, logits of shape (1, tokens, labels)).
+
+    Text longer than one window is read in windows of max_length tokens that overlap by
+    `overlap` word pieces, each piece keeping the window where it sits farthest from a cut.
+    The browser adapter's detectInWindows (model-artifacts/ort-token-classification-adapter.js)
+    reads text the same way.
+    """
+    encoded = tokenizer(text, return_tensors="np", return_offsets_mapping=True, verbose=False)
+    ids = encoded["input_ids"][0].astype(np.int64)
+    body = ids[1:-1]
+    width = max_length - 2
+    starts = window_starts(len(body), width, overlap)
+    names = set(input_names)
+    windows = []
+    for start in starts:
+        window = np.concatenate([ids[:1], body[start : start + width], ids[-1:]])[None]
+        feeds = {
+            "input_ids": window,
+            "attention_mask": np.ones_like(window),
+            "token_type_ids": np.zeros_like(window),
+        }
+        windows.append(session.run(None, {name: feeds[name] for name in feeds if name in names})[0][0])
+    return encoded, merge_window_logits(windows, starts, width, len(body))[None]
 
 
 def is_meaningful_semantic_entity(entity: Entity) -> bool:
@@ -364,7 +508,10 @@ def main() -> None:
         help="Restrict exact-span scoring to this canonical label. Repeatable.",
     )
     parser.add_argument("--iterations", type=int, default=20)
-    parser.add_argument("--max-length", type=int, default=160)
+    parser.add_argument(
+        "--max-length", type=int, default=160,
+        help="tokens per model window; longer text is read in overlapping windows",
+    )
     parser.add_argument("--min-exact-span-f1", type=float, default=0.0)
     parser.add_argument("--min-exact-span-recall", type=float, default=0.0)
     parser.add_argument("--max-false-positive-entities", type=int, default=-1)
@@ -393,20 +540,8 @@ def main() -> None:
     for _ in range(args.iterations):
         for row in rows:
             text = row["text"]
-            encoded = tokenizer(
-                text,
-                return_tensors="np",
-                return_offsets_mapping=True,
-                truncation=True,
-                max_length=args.max_length,
-            )
-            feeds = {
-                name: encoded[name]
-                for name in input_names
-                if name in encoded and name != "offset_mapping"
-            }
             started = time.perf_counter()
-            logits = session.run(None, feeds)[0]
+            encoded, logits = model_logits(session, input_names, tokenizer, text, args.max_length)
             latencies.append((time.perf_counter() - started) * 1000)
 
             expected = [
@@ -496,6 +631,7 @@ def main() -> None:
         "modelBytes": Path(args.onnx).stat().st_size,
         "iterations": args.iterations,
         "maxLength": args.max_length,
+        "windowOverlap": WINDOW_OVERLAP,
     }
 
     report_path = Path(args.report)

@@ -78,6 +78,8 @@
 		"veilstream:distill:cycle": "python3 scripts/veilstream/run_distillation_cycle.py",
 		"veilstream:candidate:gate": "python3 scripts/veilstream/run_candidate_gate.py",
 		"veilstream:privacy-eval": "tsx scripts/veilstream/eval-browser-privacy.ts",
+		"veilstream:structured:build": "python3 scripts/veilstream/build_structured_pii_benchmark.py",
+		"veilstream:structured:eval": "tsx scripts/veilstream/eval-structured-pii.ts",
 		"veilstream:external:download-piibench": "python3 scripts/veilstream/download_piibench_hf_rows.py",
 		"veilstream:external:normalize": "python3 scripts/veilstream/normalize_external_pii_benchmark.py",
 		"veilstream:external:clean-semantic": "python3 scripts/veilstream/filter_semantic_ner_corpus.py",

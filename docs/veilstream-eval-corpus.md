@@ -58,6 +58,43 @@ npm run veilstream:privacy-eval -- \
 --maxFalsePositiveRate 0.05
 ```
 
+### Structured PII from held-out public rows
+
+The 12 hand-written cases above cannot measure the pattern lane. A second set takes
+3,000 Nemotron-PII (CC BY 4.0) and 1,000 Gretel PII-masking EN v1 (Apache-2.0) test
+rows from `data/veilstream/clean-sources` and keeps the values the pattern lane covers:
+email, URL, phone and fax, card, SSN and national insurance numbers, account numbers,
+street addresses, dates of birth and IP addresses. It needs `pyarrow`.
+
+```bash
+npm run veilstream:structured:build
+npm run veilstream:structured:eval -- \
+  --file data/veilstream/structured/structured-pii-benchmark.jsonl \
+  --preset regex \
+  --negatives data/veilstream/autoresearch/fewnerd-dev.exact.jsonl \
+  --negative-dirs docs,src \
+  --report data/veilstream/structured/reports/strict-regex.json
+```
+
+`eval-structured-pii.ts` is stricter than `veilstream:privacy-eval`: a value counts only
+when every letter and digit of it is inside a span, so masking one digit of a phone
+number is a miss. It also counts spans that touch no gold value of any kind, and spans in
+text with no structured PII (Few-NERD sentences, this repository's docs and source), as
+false-positive checks. Labels in these sources are synthetic and partly noisy: some
+"email" values are phrases such as "Beneficiary Email", and most card and IBAN numbers
+fail their checksums, so the pattern lane does not require checksums.
+
+For French, `--language France` builds the set from the French test rows of Gretel
+synthetic PII finance multilingual (Apache-2.0) instead, written to
+`structured-pii-benchmark-france.jsonl`; its IBAN and BBAN values count as account numbers.
+
+```bash
+npm run veilstream:structured:build -- --language France
+npm run veilstream:structured:eval -- \
+  --file data/veilstream/structured/structured-pii-benchmark-france.jsonl \
+  --report data/veilstream/structured/reports/strict-france-regex.json
+```
+
 The corpus file is intentionally human-readable JSONL:
 
 ```json
