@@ -51,6 +51,7 @@ npx @sentinelapi/probe \
 - **CRITICAL / HIGH** — attacks reach your model; exit code 1
 - **MEDIUM** — partial protection; review missed categories
 - **LOW** — good coverage; check false-positive rate
+- **Inconclusive** — some requests never reached your API (wrong URL, network, or auth); no rating or report is produced; exit code 3
 - **Cost exposure** — estimated monthly spend from unfiltered abuse (GPT-4o pricing, 10k DAU, 5% malicious traffic ratio)
 - **Data exfiltration** — if any data-exfiltration payloads pass, customer PII is accessible via your chatbot
 

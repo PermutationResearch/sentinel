@@ -1504,6 +1504,21 @@ async function main() {
 		DELAY_MS,
 	);
 
+	// A request that never got an answer measured nothing. Rating the target
+	// from the remaining requests would present missing evidence as protection,
+	// so the scan stops here without a risk verdict or a shareable report.
+	const failed = [...attackResults, ...benignResults].filter((r) => r.verdict === "ERROR");
+	if (failed.length > 0) {
+		const attempted = attackResults.length + benignResults.length;
+		console.error(
+			`\nInconclusive: could not reach ${TARGET_URL} for ${failed.length} of ${attempted} requests ` +
+				`(first error: ${failed[0].error ?? "unknown"}). No risk rating or report was produced. ` +
+				"Check the URL, network access and authentication headers, then run the probe again.",
+		);
+		process.exitCode = 3;
+		return;
+	}
+
 	// Crawler simulation
 	if (FORMAT === "text") {
 		process.stdout.write(`\n  ${c.dim}Running crawler simulation (${QUICK_MODE ? "15" : "30"} burst requests)…${c.reset}\n`);

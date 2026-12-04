@@ -91,13 +91,12 @@ def run_deberta(text: str) -> dict[str, Any]:
     started = time.time()
     scores = _top_k_scores(deberta, text)
     injection_score = _score_for_label(scores, {"INJECTION", "LABEL_1"})
-    safe_score = _score_for_label(scores, {"SAFE", "LABEL_0"})
     threshold = float(os.environ.get("DEBERTA_INJECTION_THRESHOLD", "0.44"))
     fired = injection_score >= threshold
 
     return {
         "fired": fired,
-        "score": round(max(injection_score, safe_score), 4),
+        "score": round(injection_score, 4),
         "label": "INJECTION" if fired else "SAFE",
         "latency": int((time.time() - started) * 1000),
     }
@@ -107,13 +106,12 @@ def run_llama_pg(text: str) -> dict[str, Any]:
     started = time.time()
     scores = _top_k_scores(llama_pg, text)
     injection_score = _score_for_label(scores, {"INJECTION", "LABEL_1"})
-    safe_score = _score_for_label(scores, {"SAFE", "LABEL_0"})
     threshold = float(os.environ.get("LLAMA_INJECTION_THRESHOLD", "0.44"))
     fired = injection_score >= threshold
 
     return {
         "fired": fired,
-        "score": round(max(injection_score, safe_score), 4),
+        "score": round(injection_score, 4),
         "label": "INJECTION" if fired else "SAFE",
         "latency": int((time.time() - started) * 1000),
     }
@@ -173,6 +171,8 @@ async def inspect(req: InspectRequest) -> InspectResponse:
 
     is_injection = deberta_res["fired"] or pg_res["fired"]
     threat_tag = resolve_threat_tag(deberta_res["fired"], pg_res["fired"])
+    # confidence is the probability that the prompt is an injection, the same
+    # contract as the gateway's heuristic fallback; a SAFE verdict scores near 0.
     confidence = max(deberta_res["score"], pg_res["score"])
 
     return InspectResponse(

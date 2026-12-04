@@ -10908,7 +10908,11 @@ app.all("/proxy/:clientId/*", requireProxyAccess, async (c) => {
 					),
 				{ priority: "high" },
 			);
-			if (normalizedPromptForFp)
+			// The fingerprint store is shared by every tenant, so it only learns
+			// text that this request's own scan judged an injection. A
+			// session-accumulation verdict is about one tenant's session, not
+			// about this text, and must not block the same words elsewhere.
+			if (normalizedPromptForFp && scanResult?.inspection.isInjection)
 				enqueueJob(
 					`fp:${agentId}`,
 					() => storeAttackFingerprint(normalizedPromptForFp, agentId),
