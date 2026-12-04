@@ -73,7 +73,7 @@ export function PlansView({
 	const features = (plan: Plan): string[] => [
 		`${plan.promptsPerDay} prompts a day`,
 		...(search ? [`${plan.promptsPerDay} web searches a day`] : []),
-		...(encrypted ? ["Chats encrypted for verified hardware"] : []),
+		...(encrypted ? ["Encrypted for hardware your browser checks"] : []),
 		"Saved in this browser only",
 	];
 

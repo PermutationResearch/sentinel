@@ -5,7 +5,7 @@
  *   POST /v1/chat/completions  the OpenAI chat API, for any app or SDK
  *   GET  /v1/models            the one model behind it
  *
- * The person's Private Chat API key stays in this process. Callers use a token
+ * The person's Sealed API key stays in this process. Callers use a token
  * made for this launch, so a leaked app or agent config never carries the
  * account key. Only loopback Host headers are served, which keeps a web page
  * from reaching the helper by rebinding a domain to 127.0.0.1.
@@ -199,9 +199,7 @@ export function createProxyServer(options: ProxyOptions): Server {
 			if (req.method === "GET" && url.pathname === "/v1/models") {
 				sendJson(res, 200, {
 					object: "list",
-					data: [
-						{ id: options.model, object: "model", owned_by: "private-chat" },
-					],
+					data: [{ id: options.model, object: "model", owned_by: "sealed" }],
 				});
 				return;
 			}

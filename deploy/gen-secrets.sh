@@ -54,7 +54,7 @@ cat > app.env <<EOF
 FREE_CHAT_PROVIDER=phala
 FREE_CHAT_UPSTREAM_API_KEY=
 # Name shown on the chat page.
-CHAT_APP_NAME=Private Chat
+CHAT_APP_NAME=Sealed
 # Sign-in emails: a Resend key and a sender on a domain verified in Resend.
 RESEND_API_KEY=
 REPORTS_FROM=

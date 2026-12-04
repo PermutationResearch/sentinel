@@ -28,7 +28,7 @@ const TOKEN = "local-token-for-this-test";
 test("a Messages request becomes a chat request: tools, calls, results, in order", () => {
 	const chat = toChatRequest(
 		{
-			model: "private-chat",
+			model: "sealed",
 			max_tokens: 1000,
 			stream: true,
 			system: [{ type: "text", text: "You are a coding agent." }],
@@ -152,7 +152,7 @@ test("a whole chat completion becomes a Messages reply", () => {
 			],
 			usage: { prompt_tokens: 12, completion_tokens: 5 },
 		},
-		"private-chat",
+		"sealed",
 	);
 	assert.equal(reply.stop_reason, "tool_use");
 	assert.deepEqual(reply.content, [
@@ -350,7 +350,7 @@ async function helper(g: Awaited<ReturnType<typeof gateway>>) {
 }
 
 const agentTurn = {
-	model: "private-chat",
+	model: "sealed",
 	max_tokens: 512,
 	stream: true,
 	tools: [{ name: "read_file", input_schema: { type: "object" } }],

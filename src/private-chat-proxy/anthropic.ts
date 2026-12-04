@@ -1,7 +1,7 @@
 /**
  * Translates between the Anthropic Messages API, which Claude Code speaks, and
  * the OpenAI-style chat completions the confidential gateway speaks, so Claude
- * Code can use Private Chat's encrypted model through the local helper.
+ * Code can use Sealed's encrypted model through the local helper.
  *
  * Covers what an agent needs: system text, user and assistant text, tool
  * definitions, tool calls and tool results, whole and streamed replies.

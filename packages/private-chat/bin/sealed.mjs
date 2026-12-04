@@ -14,11 +14,11 @@ var VERSION = "0.1.0-developer-preview";
 
 // src/private-chat-proxy/mcp.ts
 var PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
-var SERVER_INFO = { name: "private-chat", version: VERSION };
+var SERVER_INFO = { name: "sealed", version: VERSION };
 var ASK_PRIVATELY = {
   name: "ask_privately",
   title: "Ask privately over local files",
-  description: "Ask a question about local files without showing their contents to you or your model provider. This tool reads the named files on this machine and sends them encrypted to a confidential model running in verified hardware (Private Chat); you receive only its answer. Use it when the person wants files kept private (contracts, finances, health records, credentials-adjacent config, private notes) or asks for 'private' or 'confidential' analysis. Paths are relative to the person's chosen folder. Text files only.",
+  description: "Ask a question about local files without showing their contents to you or your model provider. This tool reads the named files on this machine and sends them encrypted to a confidential model running in verified hardware (Sealed); you receive only its answer. Use it when the person wants files kept private (contracts, finances, health records, credentials-adjacent config, private notes) or asks for 'private' or 'confidential' analysis. Paths are relative to the person's chosen folder. Text files only.",
   inputSchema: {
     type: "object",
     properties: {
@@ -128,7 +128,7 @@ Question: ${question}` : question
     return `${answer.trim()}
 
 ---
-Answered by Private Chat's confidential model${hardware ? ` (${hardware}, verified on this machine)` : ""}. ${sent}`;
+Answered by Sealed's confidential model${hardware ? ` (${hardware}, verified on this machine)` : ""}. ${sent}`;
   }
   return async function handle(message) {
     const id = message.id ?? null;
@@ -734,9 +734,7 @@ data: ${JSON.stringify(anthropicError(502, error instanceof Error ? error.messag
       if (req.method === "GET" && url.pathname === "/v1/models") {
         sendJson(res, 200, {
           object: "list",
-          data: [
-            { id: options.model, object: "model", owned_by: "private-chat" }
-          ]
+          data: [{ id: options.model, object: "model", owned_by: "sealed" }]
         });
         return;
       }
@@ -1128,18 +1126,16 @@ var FREE_CHAT_PROVIDER_PRESETS = {
 
 // src/private-chat-proxy/settings.ts
 function helperSettings(env) {
-  const url = env.PRIVATE_CHAT_URL?.trim();
-  const apiKey = env.PRIVATE_CHAT_API_KEY?.trim();
-  if (!url) throw new Error("Set PRIVATE_CHAT_URL to the Private Chat server.");
-  if (!apiKey) throw new Error("Set PRIVATE_CHAT_API_KEY to your API key.");
+  const url = env.SEALED_URL?.trim();
+  const apiKey = env.SEALED_API_KEY?.trim();
+  if (!url) throw new Error("Set SEALED_URL to the Sealed server.");
+  if (!apiKey) throw new Error("Set SEALED_API_KEY to your API key.");
   const origin = new URL(url);
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname);
   if (origin.protocol !== "https:" && !(local && origin.protocol === "http:"))
-    throw new Error(
-      "PRIVATE_CHAT_URL must be https (http only for a local server)."
-    );
+    throw new Error("SEALED_URL must be https (http only for a local server).");
   return {
-    model: env.PRIVATE_CHAT_MODEL?.trim() || FREE_CHAT_PROVIDER_PRESETS.phala.model,
+    model: env.SEALED_MODEL?.trim() || FREE_CHAT_PROVIDER_PRESETS.phala.model,
     connect: () => connectPhala({
       relay: `${origin.origin}/chat/e2e`,
       signIn: { headers: { authorization: `Bearer ${apiKey}` } }
@@ -1148,18 +1144,18 @@ function helperSettings(env) {
 }
 
 // src/private-chat-proxy/cli.ts
-var USAGE = `private-chat ${VERSION}: Private Chat's confidential model from your own machine.
+var USAGE = `sealed ${VERSION}: Sealed's confidential model from your own machine.
 
-  private-chat mcp     MCP server (stdio) with the ask_privately tool, for Claude Code, Codex and other MCP clients
-  private-chat proxy   local OpenAI-compatible API (/v1/chat/completions) and Claude Code endpoint on 127.0.0.1
-  private-chat check   check the gateway's hardware once and print what was proved
+  sealed mcp     MCP server (stdio) with the ask_privately tool, for Claude Code, Codex and other MCP clients
+  sealed proxy   local OpenAI-compatible API (/v1/chat/completions) and Claude Code endpoint on 127.0.0.1
+  sealed check   check the gateway's hardware once and print what was proved
 
 Settings (environment):
-  PRIVATE_CHAT_URL      your Private Chat server, https
-  PRIVATE_CHAT_API_KEY  your API key; it never leaves this process
-  PRIVATE_CHAT_ROOT     mcp: the only folder files may be read from (default: the current folder)
-  PRIVATE_CHAT_PORT     proxy: local port (default 8788)
-  PRIVATE_CHAT_MODEL    optional: the model your server serves
+  SEALED_URL      your Sealed server, https
+  SEALED_API_KEY  your API key; it never leaves this process
+  SEALED_ROOT     mcp: the only folder files may be read from (default: the current folder)
+  SEALED_PORT     proxy: local port (default 8788)
+  SEALED_MODEL    optional: the model your server serves
 
 Every check and every encryption step runs on this machine. Tool-call names and arguments
 (proxy only) are not encrypted: Phala's encryption has no sealed form for them.`;
@@ -1176,7 +1172,7 @@ async function check(relay) {
 }
 async function proxy(settings, relay, env) {
   if (await check(relay) !== 0) return 1;
-  const port = Number(env.PRIVATE_CHAT_PORT ?? 8788);
+  const port = Number(env.SEALED_PORT ?? 8788);
   const localToken = randomBytes(24).toString("hex");
   createProxyServer({ relay, model: settings.model, localToken }).listen(
     port,
@@ -1193,15 +1189,15 @@ Any OpenAI-compatible app or SDK:
 Claude Code with this model:
   ANTHROPIC_BASE_URL=http://127.0.0.1:${port} \\
   ANTHROPIC_AUTH_TOKEN=${localToken} \\
-  ANTHROPIC_MODEL=private-chat \\
-  ANTHROPIC_DEFAULT_HAIKU_MODEL=private-chat \\
+  ANTHROPIC_MODEL=sealed \\
+  ANTHROPIC_DEFAULT_HAIKU_MODEL=sealed \\
   CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \\
   claude
 
 What stays private: messages, tool results and replies are sealed to the
 verified hardware. What does not: the names and arguments of tool calls travel
-readable to the Private Chat server and Phala's gateway. Images are refused.
-Every request counts against your Private Chat allowance.`);
+readable to the Sealed server and Phala's gateway. Images are refused.
+Every request counts against your Sealed allowance.`);
     }
   );
   return null;
@@ -1210,7 +1206,7 @@ async function mcp(settings, relay, env) {
   const handle = createMcpHandler({
     relay,
     model: settings.model,
-    root: env.PRIVATE_CHAT_ROOT?.trim() || process.cwd()
+    root: env.SEALED_ROOT?.trim() || process.cwd()
   });
   const write = (message) => process.stdout.write(`${JSON.stringify(message)}
 `);

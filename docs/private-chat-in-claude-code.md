@@ -1,19 +1,19 @@
-# Private Chat from Claude Code, Codex and your own code
+# Sealed from Claude Code, Codex and your own code
 
-Status, 2026-11-21: **built, packaged as `@sentinel/private-chat` (not published), tested against a stand-in gateway;
+Status, 2026-11-21: **built, packaged as `@sentinel/sealed` (not published), tested against a stand-in gateway;
 the hardware check has run live, including from the packed package.** No real chat has gone through Phala yet, because
 the account's key/credit is failing. Nothing is committed.
 
-Users run it with `npx @sentinel/private-chat mcp | proxy | check` once it is published. The package
-(`packages/private-chat`) holds one bundled command (`bin/private-chat.mjs`, built by
+Users run it with `npx @sentinel/sealed mcp | proxy | check` once it is published. The package
+(`packages/private-chat`) holds one bundled command (`bin/sealed.mjs`, built by
 `scripts/build-private-chat-package.ts` from `src/private-chat-proxy/`) and depends only on `@phala/aci-verifier`. The
-repository's `npm run private-chat:mcp` and `npm run private-chat:proxy` run the same code
+repository's `npm run sealed:mcp` and `npm run sealed:proxy` run the same code
 (`src/private-chat-proxy/cli.ts`).
 
 There are three ways in. All three share one road to the confidential model
 (`src/private-chat-proxy/relay-client.ts`). On the person's machine it:
 - checks Phala's hardware, with the same five checks the chat page runs (`src/chat-app/phala-connect.ts`);
-- seals each request to the verified key (E2EE v2) and sends it through the Private Chat relay with the person's API
+- seals each request to the verified key (E2EE v2) and sends it through the Sealed relay with the person's API
   key;
 - opens the reply.
 
@@ -21,22 +21,22 @@ The hardware check is redone every 10 minutes, and once when the gateway refuses
 
 | Way in | Start | Who uses it | What stays private |
 |---|---|---|---|
-| **MCP tool `ask_privately`** | `npm run private-chat:mcp` (stdio) | Claude Code, Codex, any MCP client | The **files**: read on this machine and sent sealed. The agent sees only the question it wrote and the answer. |
-| **OpenAI-compatible API** | `npm run private-chat:proxy` | Any app or SDK (`/v1/chat/completions`, `/v1/models`) | Everything the app sends and receives, except tool-call names and arguments if the app uses tools |
-| **Claude Code's model** | `npm run private-chat:proxy` | Claude Code with `ANTHROPIC_BASE_URL` (`/v1/messages`) | Messages, file contents, tool results, replies; not tool-call names or arguments |
+| **MCP tool `ask_privately`** | `npm run sealed:mcp` (stdio) | Claude Code, Codex, any MCP client | The **files**: read on this machine and sent sealed. The agent sees only the question it wrote and the answer. |
+| **OpenAI-compatible API** | `npm run sealed:proxy` | Any app or SDK (`/v1/chat/completions`, `/v1/models`) | Everything the app sends and receives, except tool-call names and arguments if the app uses tools |
+| **Claude Code's model** | `npm run sealed:proxy` | Claude Code with `ANTHROPIC_BASE_URL` (`/v1/messages`) | Messages, file contents, tool results, replies; not tool-call names or arguments |
 
 Settings for both commands (`src/private-chat-proxy/settings.ts`):
-- `PRIVATE_CHAT_URL`: the Private Chat server, https only (http only for localhost).
-- `PRIVATE_CHAT_API_KEY`: the person's key. It never leaves the helper.
-- `PRIVATE_CHAT_MODEL`: optional.
+- `SEALED_URL`: the Sealed server, https only (http only for localhost).
+- `SEALED_API_KEY`: the person's key. It never leaves the helper.
+- `SEALED_MODEL`: optional.
 
-Two more: `PRIVATE_CHAT_PORT` for the proxy (default 8788), and `PRIVATE_CHAT_ROOT` for the MCP server (the only folder
+Two more: `SEALED_PORT` for the proxy (default 8788), and `SEALED_ROOT` for the MCP server (the only folder
 it reads from; default is its working folder).
 
 ## The MCP tool: ask privately over files
 
 The agent calls `ask_privately` with a question and file paths. The server:
-1. reads the files on this machine, only inside `PRIVATE_CHAT_ROOT`. Symlinks are resolved first, so a link pointing
+1. reads the files on this machine, only inside `SEALED_ROOT`. Symlinks are resolved first, so a link pointing
    outside is refused. Only regular files are read, only valid UTF-8 text with no NUL bytes, 512 KB per file, 2 MB and
    20 files per call;
 2. sends them sealed to the confidential model, with an instruction to quote only what the answer needs and never
@@ -50,7 +50,7 @@ Honest limits:
 Claude Code (syntax from code.claude.com/docs/en/mcp, read 2026-11-21):
 
 ```bash
-claude mcp add --env PRIVATE_CHAT_URL=https://<host> --env PRIVATE_CHAT_API_KEY=<key> --env PRIVATE_CHAT_ROOT=/absolute/path/to/folder --transport stdio private-chat -- npx -y @sentinel/private-chat mcp
+claude mcp add --env SEALED_URL=https://<host> --env SEALED_API_KEY=<key> --env SEALED_ROOT=/absolute/path/to/folder --transport stdio sealed -- npx -y @sentinel/sealed mcp
 ```
 
 Codex, in `~/.codex/config.toml` (keys from `codex-rs/config/src/mcp_types.rs`, read 2026-11-21). Codex starts the
@@ -59,13 +59,13 @@ command without a shell, so use absolute paths; `~` and `$VAR` are not expanded.
 ```toml
 [mcp_servers.private-chat]
 command = "npx"
-args = ["-y", "@sentinel/private-chat", "mcp"]
-env = { PRIVATE_CHAT_URL = "https://<host>", PRIVATE_CHAT_API_KEY = "<key>", PRIVATE_CHAT_ROOT = "/absolute/path/to/folder" }
+args = ["-y", "@sentinel/sealed", "mcp"]
+env = { SEALED_URL = "https://<host>", SEALED_API_KEY = "<key>", SEALED_ROOT = "/absolute/path/to/folder" }
 ```
 
 ## The OpenAI-compatible API
 
-`npm run private-chat:proxy` prints the base URL (`http://127.0.0.1:8788/v1`) and a token made for that launch. The
+`npm run sealed:proxy` prints the base URL (`http://127.0.0.1:8788/v1`) and a token made for that launch. The
 token is the API key apps use. The account key stays in the helper.
 
 - Any model name is accepted; the helper always uses the relay's model.
@@ -135,11 +135,11 @@ final item event, and `response.completed` must carry an id.
    - the `@sentinel` npm scope, or another name;
    - a license (it says `UNLICENSED`, like `@sentinel/veilstream-browser`; people cannot legally run an UNLICENSED
      package from npm);
-   - the public Private Chat URL users will put in `PRIVATE_CHAT_URL`.
+   - the public Sealed URL users will put in `SEALED_URL`.
 
    Packed and tried locally on 2026-11-21:
    - `npm pack`: 14.9 kB, 3 files.
-   - `npx -p <tarball> private-chat --version`, `help` and `mcp` over stdio ran in an empty folder, with the verifier
+   - `npx -p <tarball> sealed --version`, `help` and `mcp` over stdio ran in an empty folder, with the verifier
      installed from the registry.
-   - `private-chat check` passed the real hardware check against Phala, through a local stand-in for the relay's public
+   - `sealed check` passed the real hardware check against Phala, through a local stand-in for the relay's public
      routes.

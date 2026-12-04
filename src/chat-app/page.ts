@@ -43,10 +43,12 @@ export function chatAppHtml(options: {
 	passkeyHost?: string;
 	/** Whether this server can search the web for the chat. */
 	search?: boolean;
+	/** Monthly price of the cheapest paid plan, in dollars; the offer names it. */
+	plansFrom?: number;
 }): string {
-	const { encrypted, turnstileSiteKey } = options;
+	const { encrypted, turnstileSiteKey, plansFrom } = options;
 	const name = escapeHtml(options.name);
-	const offer = `${options.prompts} free prompts every ${windowLabel(options.windowMs)}. No card.`;
+	const offer = `${options.prompts} free prompts every ${windowLabel(options.windowMs)}. No card.${plansFrom ? ` Plans from $${plansFrom} a month.` : ""}`;
 	const data = {
 		name,
 		offer: escapeHtml(offer),

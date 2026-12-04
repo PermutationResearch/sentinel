@@ -1,5 +1,5 @@
 /**
- * Builds the `private-chat` command for the npm package in
+ * Builds the `sealed` command for the npm package in
  * packages/private-chat: one ES module with a node shebang, bundling the
  * helper's own code (src/private-chat-proxy, phala-connect, e2ee-v2) and leaving
  * @phala/aci-verifier as the package's one dependency.
@@ -19,7 +19,7 @@ import { build } from "esbuild";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const PACKAGE_DIR = join(root, "packages/private-chat");
-export const BUNDLE = join(PACKAGE_DIR, "bin/private-chat.mjs");
+export const BUNDLE = join(PACKAGE_DIR, "bin/sealed.mjs");
 
 export async function buildPrivateChatCli(): Promise<string> {
 	const result = await build({
@@ -47,7 +47,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 			console.error(`${BUNDLE} is out of date; rebuild it.`);
 			process.exit(1);
 		}
-		console.log("The private-chat package bundle is up to date.");
+		console.log("The sealed package bundle is up to date.");
 	} else {
 		mkdirSync(dirname(BUNDLE), { recursive: true });
 		writeFileSync(BUNDLE, built, { mode: 0o755 });

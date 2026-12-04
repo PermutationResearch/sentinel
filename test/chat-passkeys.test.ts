@@ -147,7 +147,7 @@ function harness() {
 	app.route(
 		"/chat",
 		createChatPasskeyRouter({
-			rpName: "Private Chat",
+			rpName: "Sealed",
 			baseUrl: SITE,
 			store: memoryStore(),
 			passkeys: memoryPasskeyStore(),

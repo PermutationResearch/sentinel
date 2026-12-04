@@ -1,7 +1,7 @@
 /**
  * The local helper's one road to the confidential model: a hardware check on
  * this machine, kept for a while and redone on schedule, and a sealed request
- * through the Private Chat relay. Shared by the HTTP server (Claude Code and
+ * through the Sealed relay. Shared by the HTTP server (Claude Code and
  * the OpenAI-compatible API) and the MCP server.
  */
 

@@ -34,7 +34,7 @@ test("the committed package bundle is what the helper's source builds today", as
 
 test("the package names the same version and verifier the repository tests", () => {
 	assert.equal(manifest.version, VERSION);
-	assert.equal(manifest.bin["private-chat"], "bin/private-chat.mjs");
+	assert.equal(manifest.bin.sealed, "bin/sealed.mjs");
 	assert.ok(manifest.files.includes("bin"));
 	assert.deepEqual(Object.keys(manifest.dependencies), ["@phala/aci-verifier"]);
 	assert.equal(
@@ -55,7 +55,7 @@ test("the built command answers help and version, and refuses to run unconfigure
 	assert.equal(version.stdout.trim(), VERSION);
 	assert.match(
 		run("help").stdout,
-		/private-chat mcp[\s\S]*private-chat proxy[\s\S]*private-chat check/,
+		/sealed mcp[\s\S]*sealed proxy[\s\S]*sealed check/,
 	);
 	assert.equal(run().status, 1, "no command prints help and fails");
 	const unknown = run("serve");
@@ -63,7 +63,7 @@ test("the built command answers help and version, and refuses to run unconfigure
 	assert.match(unknown.stderr, /Unknown command: serve/);
 	const bare = run("mcp");
 	assert.equal(bare.status, 1);
-	assert.match(bare.stderr, /PRIVATE_CHAT_URL/);
+	assert.match(bare.stderr, /SEALED_URL/);
 	assert.equal(
 		bare.stdout,
 		"",
@@ -73,8 +73,8 @@ test("the built command answers help and version, and refuses to run unconfigure
 		encoding: "utf8",
 		env: {
 			PATH: process.env.PATH ?? "",
-			PRIVATE_CHAT_URL: "http://chat.example",
-			PRIVATE_CHAT_API_KEY: "k",
+			SEALED_URL: "http://chat.example",
+			SEALED_API_KEY: "k",
 		},
 	});
 	assert.equal(plain.status, 1);

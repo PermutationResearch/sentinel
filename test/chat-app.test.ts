@@ -18,6 +18,20 @@ test("the page text is built from the operator's settings and escaped", () => {
 		chatAppHtml({ name: "Chat", prompts, windowMs });
 	assert.match(offer(5, 3_600_000), /5 free prompts every hour\./);
 	assert.match(offer(5, 5_400_000), /5 free prompts every 90 minutes\./);
+	assert.doesNotMatch(
+		html,
+		/Plans from/,
+		"no price unless the server names one",
+	);
+	assert.match(
+		chatAppHtml({
+			name: "Chat",
+			prompts: 10,
+			windowMs: 86_400_000,
+			plansFrom: 10,
+		}),
+		/No card\. Plans from \$10 a month\./,
+	);
 });
 
 test("the page carries no inline code and loads nothing from elsewhere", () => {

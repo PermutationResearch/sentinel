@@ -1,7 +1,7 @@
 ---
-title: How Private Chat keeps your chats private
+title: How Sealed keeps your chats private
 date: 2026-11-21
-author: Private Chat
+author: Sealed
 summary: What is encrypted, what stays in your browser, the few things that do leave it, such as web searches and payments, and what deleting your account removes.
 ---
 

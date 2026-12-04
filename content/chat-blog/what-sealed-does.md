@@ -1,8 +1,8 @@
 ---
-title: What Private Chat does, and how
+title: What Sealed does, and how
 date: 2026-11-21
-author: Private Chat
-summary: A tour of what you can do in Private Chat, how a message travels from your browser to the model, and what each plan gives you each day.
+author: Sealed
+summary: A tour of what you can do in Sealed, how a message travels from your browser to the model, and what each plan gives you each day.
 ---
 
 ## What you can do
@@ -70,4 +70,4 @@ Every plan includes the same privacy. Paid plans give you more prompts each day,
 
 ## What leaves your browser
 
-Your email address, if you sign in with one, and your daily counts. When you search the web, your message is the search: it goes through our server to a search service, **outside the encrypted path**. Payments for paid plans go through Stripe and are not linked to your chats. Deleting your account in Settings removes your email address and sign-in details; see How Private Chat keeps your chats private for what is kept and for how long.
+Your email address, if you sign in with one, and your daily counts. When you search the web, your message is the search: it goes through our server to a search service, **outside the encrypted path**. Payments for paid plans go through Stripe and are not linked to your chats. Deleting your account in Settings removes your email address and sign-in details; see How Sealed keeps your chats private for what is kept and for how long.

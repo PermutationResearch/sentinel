@@ -345,6 +345,7 @@ import {
 	pgRecordVerifiedOutcome,
 } from "./pg-storage.js";
 import {
+	CHAT_PLAN_IDS,
 	CRYPTO_DISCOUNT,
 	chatPromptsPerDay,
 	getRepTier,
@@ -11773,6 +11774,7 @@ app.get("/chat", (c) =>
 			turnstileSiteKey: TURNSTILE_SITE_KEY,
 			passkeyHost: new URL(BASE_URL).hostname,
 			search: Boolean(SEARXNG_URL || BRAVE_SEARCH_API_KEY),
+			plansFrom: PLANS[CHAT_PLAN_IDS[0]].monthlyPrice,
 		}),
 		200,
 		chatPageHeaders,
