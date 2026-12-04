@@ -482,6 +482,21 @@ CREATE TRIGGER rep_trust_receipts_immutable
   BEFORE UPDATE OR DELETE ON rep_trust_receipts
   FOR EACH ROW EXECUTE FUNCTION rep_reject_trust_receipt_mutation();
 
+-- receipt.v1 (HSM-II docs/company-os/RECEIPT_V1.md): one hash chain per tenant,
+-- written in the transaction that issues the signed verdict.
+CREATE TABLE IF NOT EXISTS rep_receipt_chain (
+  tenant_id   TEXT NOT NULL,
+  seq         BIGINT NOT NULL CHECK (seq >= 1),
+  receipt_id  TEXT NOT NULL UNIQUE REFERENCES rep_trust_receipts(receipt_id),
+  hash        TEXT NOT NULL,
+  body        TEXT NOT NULL,
+  PRIMARY KEY (tenant_id, seq)
+);
+DROP TRIGGER IF EXISTS rep_receipt_chain_immutable ON rep_receipt_chain;
+CREATE TRIGGER rep_receipt_chain_immutable
+  BEFORE UPDATE OR DELETE ON rep_receipt_chain
+  FOR EACH ROW EXECUTE FUNCTION rep_reject_trust_receipt_mutation();
+
 CREATE TABLE IF NOT EXISTS rep_security_outbox (
   outbox_id         UUID PRIMARY KEY,
   tenant_id         TEXT NOT NULL,

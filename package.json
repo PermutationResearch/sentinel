@@ -26,6 +26,7 @@
 		"verify:user-postgres": "USER_OUTBOX_MAX_ATTEMPTS=1 node --import tsx scripts/verify-user-authority-postgres.ts",
 		"verify:organization-postgres": "node --import tsx scripts/verify-organization-authority-postgres.ts",
 		"verify:receipts-postgres": "node --import tsx scripts/verify-trust-receipts-postgres.ts",
+		"receipts:export": "node --import tsx scripts/export-receipts-v1.ts",
 		"verify:compliance-postgres": "node --import tsx scripts/verify-compliance-audit-postgres.ts",
 		"verify:security-outbox-postgres": "DEV_MODE=true SECURITY_OUTBOX_MAX_ATTEMPTS=2 node --import tsx scripts/verify-security-outbox-postgres.ts",
 		"verify:proxy-postgres": "DEV_MODE=true PROXY_ENCRYPTION_KEY=proxy-verifier-dedicated-key-32chars node --import tsx scripts/verify-proxy-authority-postgres.ts",

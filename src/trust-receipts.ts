@@ -15,6 +15,7 @@ import {
 } from "./file-store.js";
 import { getPgPool } from "./pg-storage.js";
 import type { InfluenceProvenance } from "./provenance.js";
+import { type ReceiptV1, verdictReceiptV1 } from "./receipt-v1.js";
 
 export type ReceiptPayload = {
 	version: "v1";
@@ -163,6 +164,31 @@ async function persistReceiptPostgres(receipt: SignedReceipt): Promise<void> {
 				receipt.envelope.payload_sha256,
 				JSON.stringify(receipt.payload),
 				JSON.stringify(receipt.envelope),
+			],
+		);
+		// One receipt.v1 chain per tenant; the lock makes seq and prev a
+		// single sequence even when verdicts are issued concurrently.
+		await client.query(
+			"SELECT pg_advisory_xact_lock(hashtext('rep_receipt_chain:' || $1))",
+			[receipt.payload.tenant_id],
+		);
+		const head = await client.query<{ seq: string; hash: string }>(
+			"SELECT seq,hash FROM rep_receipt_chain WHERE tenant_id=$1 ORDER BY seq DESC LIMIT 1",
+			[receipt.payload.tenant_id],
+		);
+		const chained = verdictReceiptV1(
+			receipt,
+			head.rows[0] ? Number(head.rows[0].seq) + 1 : 1,
+			head.rows[0]?.hash ?? null,
+		);
+		await client.query(
+			"INSERT INTO rep_receipt_chain (tenant_id,seq,receipt_id,hash,body) VALUES ($1,$2,$3,$4,$5)",
+			[
+				chained.tenant,
+				chained.seq,
+				receipt.payload.receipt_id,
+				chained.hash,
+				JSON.stringify(chained),
 			],
 		);
 		await client.query(
@@ -362,4 +388,18 @@ export async function listReceiptsForTenants(
 	return cache
 		.filter((receipt) => uniqueTenantIds.includes(receipt.payload.tenant_id))
 		.slice(0, limit);
+}
+
+/** A tenant's whole receipt.v1 chain, in order. PostgreSQL only. */
+export async function listReceiptChain(tenantId: string): Promise<ReceiptV1[]> {
+	const pool = await getPgPool();
+	if (!pool)
+		throw new Error(
+			"receipt.v1 chains are kept only in PostgreSQL (DATABASE_URL)",
+		);
+	const result = await pool.query<{ body: string }>(
+		"SELECT body FROM rep_receipt_chain WHERE tenant_id=$1 ORDER BY seq",
+		[tenantId],
+	);
+	return result.rows.map((row) => JSON.parse(row.body) as ReceiptV1);
 }
